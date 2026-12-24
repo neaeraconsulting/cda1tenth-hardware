@@ -4,6 +4,7 @@
 // executor waits move time forward in 1 ms steps, which also moves the motors.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -15,7 +16,7 @@
 #include <car_state_msg/msg/car_state.h>
 #include <geometry_msgs/msg/twist.h>
 
-// Firmware globals and entry points (main.cpp)
+// Firmware globals and entry points. These have to match main.cpp exactly.
 enum states
 {
   WAITING_AGENT,
@@ -64,19 +65,21 @@ struct Pin
   uint8_t level = LOW;
 };
 
-extern TmcChip right, left, steer;
-extern Pin pins[64];
-extern double wheel_angle_deg; // Physical steering angle, in the encoder's direction
+TmcChip &right();
+TmcChip &left();
+TmcChip &steer();
+std::array<Pin, 64> &pins();
+double &wheel_angle_deg(); // Physical steering angle, in the encoder's direction
 
 struct Imu
 {
   bool present = true;
   bool configured = false; // The sensor outputs zeros until initialize() reaches it.
   int failed_probes = 0; // Fail this many identity checks before responding.
-  float gyro_dps[3] = {0, 0, 0};
-  float accel_g[3] = {0, 0, 1};
+  std::array<float, 3> gyro_dps = {0, 0, 0};
+  std::array<float, 3> accel_g = {0, 0, 1};
 };
-extern Imu imu;
+Imu &imu();
 
 struct Agent
 {
@@ -86,11 +89,11 @@ struct Agent
   int freeze_next_ping_ms = 0;  // Block the next ping, like a stuck USB write
   int64_t epoch_offset_ms = 1700000000000LL; // ROS time minus millis()
 };
-extern Agent agent;
+Agent &agent();
 
-extern int live_entities; // micro-ROS handles created and not yet finalized
-extern std::vector<car_state_msg__msg__CarState> car_states;
-extern std::vector<std::vector<float>> debug_data;
+int &live_entities(); // micro-ROS handles created and not yet finalized
+std::vector<car_state_msg__msg__CarState> &car_states();
+std::vector<std::vector<float>> &debug_data();
 
 double now_ms();
 void advance(double ms);
