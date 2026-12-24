@@ -6,7 +6,10 @@
 #include "sim.h"
 
 void setUp() { sim::powerOn(); }
-void tearDown() {}
+void tearDown()
+{
+  // Each test starts from sim::powerOn(), so there is nothing to undo.
+}
 
 // ---- Drive direction ----
 
@@ -90,12 +93,12 @@ struct Travel
 };
 static Travel driveStraight(double ms)
 {
-  Travel travel = {sim::wheel_angle_deg, sim::wheel_angle_deg};
+  Travel travel = {sim::wheel_angle_deg(), sim::wheel_angle_deg()};
   for (double end = sim::now_ms() + ms; sim::now_ms() < end;)
   {
     sim::drive(0.3, 0.0, 1);
-    travel.lowest = std::min(travel.lowest, sim::wheel_angle_deg);
-    travel.highest = std::max(travel.highest, sim::wheel_angle_deg);
+    travel.lowest = std::min(travel.lowest, sim::wheel_angle_deg());
+    travel.highest = std::max(travel.highest, sim::wheel_angle_deg());
   }
   return travel;
 }
@@ -105,12 +108,12 @@ static void test_steering_centers_when_the_car_boots_with_turned_wheels()
   for (double start : {20.0, -20.0})
   {
     sim::powerOn();
-    sim::wheel_angle_deg = start;
+    sim::wheel_angle_deg() = start;
     sim::bootAndConnect();
     const Travel travel = driveStraight(3000);
     TEST_ASSERT_FLOAT_WITHIN_MESSAGE(1.0, std::max(start, 0.0), travel.highest, "steered away from center");
     TEST_ASSERT_FLOAT_WITHIN_MESSAGE(1.0, std::min(start, 0.0), travel.lowest, "steered away from center");
-    TEST_ASSERT_FLOAT_WITHIN(1.6, 0.0, sim::wheel_angle_deg);
+    TEST_ASSERT_FLOAT_WITHIN(1.6, 0.0, sim::wheel_angle_deg());
   }
 }
 
@@ -119,10 +122,10 @@ static void test_steering_centers_after_the_wheels_were_moved_at_standstill()
   sim::bootAndConnect();
   driveStraight(1000);
   sim::drive(0.0, 0.0, 500);
-  sim::wheel_angle_deg = 15; // Pushed by hand while the steering output is off
+  sim::wheel_angle_deg() = 15; // Pushed by hand while the steering output is off
   const Travel travel = driveStraight(3000);
   TEST_ASSERT_FLOAT_WITHIN_MESSAGE(1.0, 15.0, travel.highest, "steered away from center");
-  TEST_ASSERT_FLOAT_WITHIN(1.6, 0.0, sim::wheel_angle_deg);
+  TEST_ASSERT_FLOAT_WITHIN(1.6, 0.0, sim::wheel_angle_deg());
 }
 
 static void test_new_encoder_offset_while_driving_steers_directly_to_center()
@@ -134,7 +137,7 @@ static void test_new_encoder_offset_while_driving_steers_directly_to_center()
   sim::sendConfig(config);
   const Travel travel = driveStraight(3000);
   TEST_ASSERT_GREATER_THAN_MESSAGE(-2, (int)travel.lowest, "steered away from the new center");
-  TEST_ASSERT_FLOAT_WITHIN(1.6, 10.0, sim::wheel_angle_deg);
+  TEST_ASSERT_FLOAT_WITHIN(1.6, 10.0, sim::wheel_angle_deg());
 }
 
 int main()
