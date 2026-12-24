@@ -367,7 +367,12 @@ bool imuResponds()
       return false;
   return sim::imu.present;
 }
-float imuValue(float value, float lsb) { return imuResponds() ? value : -lsb; } // Reads 0xFFFF
+float imuValue(float value, float lsb)
+{
+  if (!imuResponds())
+    return -lsb; // Reads 0xFFFF
+  return sim::imu.configured ? value : 0;
+}
 } // namespace
 
 bool LSM6DSO::beginSPI(uint8_t, uint32_t, SPIClass &)
@@ -376,7 +381,11 @@ bool LSM6DSO::beginSPI(uint8_t, uint32_t, SPIClass &)
   readRegister(&id, WHO_AM_I_REG);
   return id == 0x6C;
 }
-bool LSM6DSO::initialize(uint8_t) { return true; }
+bool LSM6DSO::initialize(uint8_t)
+{
+  sim::imu.configured = imuResponds();
+  return true;
+}
 status_t LSM6DSO::readRegister(uint8_t *out, uint8_t)
 {
   bool responds = imuResponds();

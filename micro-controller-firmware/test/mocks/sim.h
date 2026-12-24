@@ -71,6 +71,7 @@ extern double wheel_angle_deg; // Physical steering angle, in the encoder's dire
 struct Imu
 {
   bool present = true;
+  bool configured = false; // The sensor outputs zeros until initialize() reaches it.
   int failed_probes = 0; // Fail this many identity checks before responding.
   float gyro_dps[3] = {0, 0, 0};
   float accel_g[3] = {0, 0, 1};
