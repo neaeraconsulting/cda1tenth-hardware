@@ -58,14 +58,14 @@ rcl_ret_t rclc_subscription_init_best_effort(rcl_subscription_t *, rcl_node_t *,
                                              const rosidl_message_type_support_t *, const char *);
 rcl_ret_t rcl_subscription_fini(rcl_subscription_t *, const rcl_node_t *);
 rcl_ret_t rclc_timer_init_default(rcl_timer_t *, rclc_support_t *, uint64_t period_ns,
-                                  rcl_timer_callback_t);
+                                  const rcl_timer_callback_t &);
 rcl_ret_t rcl_timer_fini(rcl_timer_t *);
 
 rclc_executor_t rclc_executor_get_zero_initialized_executor();
 rcl_ret_t rclc_executor_init(rclc_executor_t *, rcl_context_t *, size_t, const rcl_allocator_t *);
 rcl_ret_t rclc_executor_fini(rclc_executor_t *);
 rcl_ret_t rclc_executor_add_subscription(rclc_executor_t *, rcl_subscription_t *, void *,
-                                         rclc_subscription_callback_t,
+                                         const rclc_subscription_callback_t &,
                                          rclc_executor_handle_invocation_t);
 rcl_ret_t rclc_executor_add_timer(rclc_executor_t *, rcl_timer_t *);
 rcl_ret_t rclc_executor_spin_some(rclc_executor_t *, uint64_t timeout_ns);

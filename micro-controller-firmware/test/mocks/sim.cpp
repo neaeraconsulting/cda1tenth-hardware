@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <string_view>
 #include <micro_ros_platformio.h>
 #include <std_msgs/msg/float32_multi_array.h>
 
@@ -141,7 +142,7 @@ sim::TmcChip &chipFor(uint16_t cs)
   return sim::steer();
 }
 
-void markPending(const std::string &type)
+void markPending(std::string_view type)
 {
   for (auto &[handle, subscription] : world().subscriptions)
     if (subscription.type == type)
@@ -510,7 +511,7 @@ rcl_ret_t rcl_subscription_fini(rcl_subscription_t *subscription, const rcl_node
   return RCL_RET_OK;
 }
 rcl_ret_t rclc_timer_init_default(rcl_timer_t *timer, rclc_support_t *, uint64_t period_ns,
-                                  rcl_timer_callback_t callback)
+                                  const rcl_timer_callback_t &callback)
 {
   RosTimer entry;
   entry.period_ms = period_ns / 1e6;
@@ -542,7 +543,7 @@ rcl_ret_t rclc_executor_fini(rclc_executor_t *executor)
   return RCL_RET_OK;
 }
 rcl_ret_t rclc_executor_add_subscription(rclc_executor_t *, rcl_subscription_t *subscription, void *msg,
-                                         rclc_subscription_callback_t callback,
+                                         const rclc_subscription_callback_t &callback,
                                          rclc_executor_handle_invocation_t)
 {
   if (fails("rclc_executor_add_subscription"))
