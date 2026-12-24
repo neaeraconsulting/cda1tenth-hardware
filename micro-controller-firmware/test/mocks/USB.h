@@ -2,6 +2,6 @@
 
 struct ESPUSB
 {
-  bool begin() { return true; }
+  bool begin() const { return true; }
 };
-extern ESPUSB USB;
+extern const ESPUSB USB;

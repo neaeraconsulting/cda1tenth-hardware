@@ -11,7 +11,10 @@ extern float max_rpm;
 extern float wheel_radius;
 
 void setUp() { sim::powerOn(); }
-void tearDown() {}
+void tearDown()
+{
+  // Each test starts from sim::powerOn(), so there is nothing to undo.
+}
 
 static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 static const double kInf = std::numeric_limits<double>::infinity();
@@ -57,7 +60,7 @@ static void test_car_stops_whenever_the_agent_disconnects()
     sim::drive(0.3, 0.0, 1000 + phase_ms);
     assertDriving();
 
-    sim::agent.reachable = false;
+    sim::agent().reachable = false;
     sim::hangAfter(700); // Look at the wheels 700 ms after the loss
     try
     {
@@ -79,11 +82,11 @@ static void test_car_stays_stopped_until_told_to_drive_again()
     sim::powerOn();
     sim::bootAndConnect();
     sim::drive(0.3, 0.0, 1000 + phase_ms);
-    sim::agent.reachable = false;
+    sim::agent().reachable = false;
     sim::run(10000);
     assertStopped();
 
-    sim::agent.reachable = true;
+    sim::agent().reachable = true;
     sim::run(5000);
     TEST_ASSERT_EQUAL(AGENT_CONNECTED, state);
     assertStopped();
@@ -108,7 +111,7 @@ static void test_motors_are_released_first_thing_after_a_reset()
   sim::bootAndConnect();
   sim::drive(0.3, 0.0, 1000);
   sim::resetMcu();
-  sim::imu.present = false; // Adds a 1.9 s LED pattern before the motor setup
+  sim::imu().present = false; // Adds a 1.9 s LED pattern before the motor setup
   sim::hangAfter(20);
   try
   {
@@ -124,15 +127,15 @@ static void test_motor_outputs_are_enabled_after_boot()
 {
   sim::bootAndConnect();
   sim::run(100);
-  TEST_ASSERT_EQUAL(OUTPUT, sim::pins[EN_PIN].mode);
-  TEST_ASSERT_EQUAL(LOW, sim::pins[EN_PIN].level);
+  TEST_ASSERT_EQUAL(OUTPUT, sim::pins()[EN_PIN].mode);
+  TEST_ASSERT_EQUAL(LOW, sim::pins()[EN_PIN].level);
 }
 
 // ---- Problems while connecting ----
 
 static void test_slow_time_sync_does_not_lock_up()
 {
-  sim::agent.sync_latency_ms = 50;
+  sim::agent().sync_latency_ms = 50;
   mustReturn([] { sim::bootAndConnect(); });
   sim::drive(0.3, 0.0, 1000);
   assertDriving();
@@ -145,7 +148,7 @@ static void test_failed_setup_calls_are_cleaned_up_and_retried()
                            "rclc_executor_init", "rclc_executor_add_subscription", "rclc_executor_add_timer"})
   {
     sim::powerOn();
-    sim::agent.failing_call = call;
+    sim::agent().failing_call = call;
     mustReturn([] {
       sim::hangAfter(60000);
       setup();
@@ -153,28 +156,28 @@ static void test_failed_setup_calls_are_cleaned_up_and_retried()
     });
     TEST_ASSERT_NOT_EQUAL(AGENT_CONNECTED, state);
 
-    sim::agent.failing_call.clear();
+    sim::agent().failing_call.clear();
     mustReturn([] {
       sim::hangAfter(60000);
       sim::run(10000);
     });
     TEST_ASSERT_EQUAL_MESSAGE(AGENT_CONNECTED, state, call);
     // 1 context, 1 node, 2 publishers, 2 subscriptions, 3 timers, 1 executor
-    TEST_ASSERT_EQUAL_MESSAGE(10, sim::live_entities, call);
+    TEST_ASSERT_EQUAL_MESSAGE(10, sim::live_entities(), call);
   }
 }
 
 static void test_time_stamps_ignore_the_sync_round_trip()
 {
-  sim::agent.sync_latency_ms = 9;
+  sim::agent().sync_latency_ms = 9;
   sim::bootAndConnect();
   sim::run(500);
-  sim::car_states.clear();
-  while (sim::car_states.empty())
+  sim::car_states().clear();
+  while (sim::car_states().empty())
     sim::run(1);
-  const auto &stamp = sim::car_states.back().header.stamp;
+  const auto &stamp = sim::car_states().back().header.stamp;
   const double stamp_ms = stamp.sec * 1000.0 + stamp.nanosec / 1e6;
-  const float error_ms = stamp_ms - (sim::agent.epoch_offset_ms + sim::now_ms());
+  const float error_ms = stamp_ms - (sim::agent().epoch_offset_ms + sim::now_ms());
   TEST_ASSERT_FLOAT_WITHIN(3.0, 0.0, error_ms);
 }
 
@@ -187,9 +190,9 @@ static void test_reconnecting_keeps_the_calibrated_steering_offset()
   sim::run(100);
   TEST_ASSERT_EQUAL_FLOAT(200.0, car.steeringMotor.angleOffset);
 
-  sim::agent.reachable = false;
+  sim::agent().reachable = false;
   sim::run(5000);
-  sim::agent.reachable = true;
+  sim::agent().reachable = true;
   sim::run(5000);
   TEST_ASSERT_EQUAL(AGENT_CONNECTED, state);
   TEST_ASSERT_EQUAL_FLOAT(200.0, car.steeringMotor.angleOffset);
@@ -261,7 +264,7 @@ static void test_blocked_loop_releases_the_motors()
 {
   sim::bootAndConnect();
   sim::drive(0.3, 0.0, 1000);
-  sim::agent.freeze_next_ping_ms = 5000;
+  sim::agent().freeze_next_ping_ms = 5000;
   sim::hangAfter(1000);
   try
   {
@@ -277,18 +280,18 @@ static void test_car_drives_again_after_a_blocked_loop()
 {
   sim::bootAndConnect();
   sim::drive(0.3, 0.0, 1000);
-  sim::agent.freeze_next_ping_ms = 3000;
+  sim::agent().freeze_next_ping_ms = 3000;
   sim::drive(0.3, 0.0, 6000);
   assertDriving();
-  TEST_ASSERT_EQUAL(LOW, sim::pins[EN_PIN].level);
+  TEST_ASSERT_EQUAL(LOW, sim::pins()[EN_PIN].level);
 }
 
 static void test_blocked_loop_keeps_holding_torque_at_standstill()
 {
   sim::bootAndConnect();
-  sim::agent.freeze_next_ping_ms = 3000;
+  sim::agent().freeze_next_ping_ms = 3000;
   sim::run(4000);
-  TEST_ASSERT_EQUAL(LOW, sim::pins[EN_PIN].level);
+  TEST_ASSERT_EQUAL(LOW, sim::pins()[EN_PIN].level);
 }
 
 int main()
