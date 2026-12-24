@@ -15,10 +15,9 @@ using std::isnan;
 #define M_PI 3.14159265358979323846
 #endif
 
-#define INPUT 0x01
-#define OUTPUT 0x03
-#define LOW 0x0
-#define HIGH 0x1
+constexpr uint8_t OUTPUT = 0x03;
+constexpr uint8_t LOW = 0x0;
+constexpr uint8_t HIGH = 0x1;
 
 unsigned long millis();
 unsigned long micros();
@@ -31,8 +30,8 @@ int analogRead(uint8_t pin);
 
 struct EspClass
 {
-  uint32_t getFreeHeap() { return 200000; }
-  uint32_t getHeapSize() { return 300000; }
-  uint32_t getCpuFreqMHz() { return 240; }
+  uint32_t getFreeHeap() const { return 200000; }
+  uint32_t getHeapSize() const { return 300000; }
+  uint32_t getCpuFreqMHz() const { return 240; }
 };
-extern EspClass ESP;
+extern const EspClass ESP;

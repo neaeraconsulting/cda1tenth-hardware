@@ -5,26 +5,23 @@
 #include "Arduino.h"
 #include "SPI.h"
 
-typedef enum
-{
-  IMU_SUCCESS,
-  IMU_HW_ERROR
-} status_t;
+using status_t = int;
+constexpr status_t IMU_SUCCESS = 0;
 
-#define BASIC_SETTINGS 0x01
-#define WHO_AM_I_REG 0x0F
+constexpr uint8_t BASIC_SETTINGS = 0x01;
+constexpr uint8_t WHO_AM_I_REG = 0x0F;
 
 class LSM6DSO
 {
 public:
-  bool beginSPI(uint8_t cs, uint32_t speed = 10000000, SPIClass &spi = SPI);
-  bool initialize(uint8_t settings);
-  status_t readRegister(uint8_t *out, uint8_t address);
-  float readFloatGyroX();
-  float readFloatGyroY();
-  float readFloatGyroZ();
-  float readFloatAccelX();
-  float readFloatAccelY();
-  float readFloatAccelZ();
-  float readTempF();
+  bool beginSPI(uint8_t cs, uint32_t speed = 10000000, const SPIClass &spi = SPI) const;
+  bool initialize(uint8_t settings) const;
+  status_t readRegister(uint8_t *out, uint8_t address) const;
+  float readFloatGyroX() const;
+  float readFloatGyroY() const;
+  float readFloatGyroZ() const;
+  float readFloatAccelX() const;
+  float readFloatAccelY() const;
+  float readFloatAccelZ() const;
+  float readTempF() const;
 };
