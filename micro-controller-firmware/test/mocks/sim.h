@@ -74,6 +74,7 @@ double &wheel_angle_deg(); // Physical steering angle, in the encoder's directio
 struct Imu
 {
   bool present = true;
+  bool configured = false; // The sensor outputs zeros until initialize() reaches it.
   int failed_probes = 0; // Fail this many identity checks before responding.
   std::array<float, 3> gyro_dps = {0, 0, 0};
   std::array<float, 3> accel_g = {0, 0, 1};
