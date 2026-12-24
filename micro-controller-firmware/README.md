@@ -295,6 +295,14 @@ The firmware manages connection state through a state machine:
 - **AGENT_CONNECTED**: Connected and operating normally
 - **AGENT_DISCONNECTED**: Connection lost, cleaning up
 
+### Failsafes
+
+- **No commands**: the car stops when no valid command arrives for 200 ms, in every connection state.
+- **Agent lost**: the car stops, and stays stopped after reconnecting until it receives a new command.
+- **Blocked firmware**: if the main loop hangs for more than 500 ms while the car is moving, a hardware timer releases the motors (EN pin high) and the car coasts. The motors are re-enabled once the loop runs again and the drivers are at zero speed.
+- **ESP32 reset**: the motors are released first, and re-enabled once the drivers are at zero speed.
+- **Invalid values**: a command that is not a finite number stops the car. A `/car/config` value that cannot work (not finite, a negative size or limit, a zero `wheelbase` or `wheel_radius`, or an `encoder_offset` beyond ±360) is ignored and the previous value stays in use.
+
 ## LED Status Codes
 
 The ESP32 board LED (IO 37) provides visual feedback about the system status:
@@ -311,7 +319,6 @@ The ESP32 board LED (IO 37) provides visual feedback about the system status:
 | **8 flashes**            | Waiting for micro-ROS agent                            |
 | **Solid ON**             | Connected and operating normally                       |
 | **Solid OFF**            | Not connected or error state                           |
-| **Continuous 2 flashes** | Fatal ROS error (system halted)                        |
 
 ## Configuring the Car Controller
 
