@@ -70,6 +70,17 @@ The firmware uses the following GPIO pins on the ESP32-S3:
    pio device monitor
    ```
 
+## Running the Tests
+
+The tests run on your computer, no hardware needed. They compile the real firmware sources against a simulated car (`test/mocks`) that models the TMC5160 registers and motion, the steering encoder, the IMU, and the micro-ROS agent. They need a C++ compiler such as `g++` on your PATH.
+
+```bash
+pio test -e native
+```
+
+- `test_baseline` covers behaviour other nodes depend on: topics, units, signs, and limits. A failure here means a breaking change.
+- The simulation cannot confirm electrical behaviour or tuning. Check motion changes on the car with its wheels off the ground.
+
 ## micro-ROS Agent Setup
 
 The firmware communicates with ROS 2 through a micro-ROS agent that must be running on your computer. The agent bridges the serial connection between the ESP32 and your ROS 2 network.
