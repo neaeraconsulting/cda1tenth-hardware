@@ -104,7 +104,24 @@ void SteeringMotor::enableMotor(bool enable)
 
 void SteeringMotor::setEncoderOffset(float offset)
 {
+  if (offset == angleOffset)
+  {
+    return;
+  }
+
   angleOffset = offset;
+  // The driver's position was measured from the old center.
+  syncDriverPosition();
+}
+
+// Tell the driver where the wheels really are, without moving them. Targets are
+// computed from the encoder, so a stale driver position turns into a wrong move.
+void SteeringMotor::syncDriverPosition()
+{
+  float currentAngle = normalizeAngle(getSteeringAngle() - angleOffset);
+  int32_t currentSteps = (int32_t)((currentAngle / DEGREES_PER_REVOLUTION) * MOTOR_STEPS * MICROSTEPS * STEERING_GEAR_RATIO);
+  driver.XACTUAL(currentSteps);
+  driver.XTARGET(currentSteps);
 }
 
 void SteeringMotor::updatePosition()
@@ -114,6 +131,11 @@ void SteeringMotor::updatePosition()
   bool shouldEnable = fabsf(carSpeed) > 0.1f;
   if (shouldEnable != motorEnabled)
   {
+    if (shouldEnable)
+    {
+      // The wheels may have moved while the output was off.
+      syncDriverPosition();
+    }
     enableMotor(shouldEnable);
   }
 
@@ -184,8 +206,8 @@ void DriveMotor::begin()
 
   driver.begin();
   driver.microsteps(MICROSTEPS);
-  driver.RAMPMODE(2);
-  driver.shaft(true);
+  driver.RAMPMODE(DRIVE_RAMPMODE_POSITIVE_RPM);
+  driver.shaft(false);
   driver.X_ENC(0);
 
   driver.rms_current(DRIVE_RUN_CURRENT_MA, DRIVE_HOLD_MULTIPLIER);
@@ -260,14 +282,17 @@ void DriveMotor::updateControlLoop()
     current_rpm = 0.0f;
   }
 
-  if (step_rate_cmd != target_steps_per_sec)
+  // Reverse with the ramp mode, not the shaft bit: the driver then ramps through
+  // zero instead of flipping direction at speed. A stop keeps the direction, so
+  // the motor slows down the way it was already turning.
+  bool reverse = (target_steps_per_sec == 0) ? reverse_cmd : (target_rpm < 0.0f);
+  if (step_rate_cmd != target_steps_per_sec || reverse_cmd != reverse)
   {
     step_rate_cmd = target_steps_per_sec;
-    if (step_rate_cmd < 0.0f)
-      step_rate_cmd = 0.0f;
+    reverse_cmd = reverse;
 
+    driver.RAMPMODE(reverse ? DRIVE_RAMPMODE_NEGATIVE_RPM : DRIVE_RAMPMODE_POSITIVE_RPM);
     driver.VMAX(step_rate_cmd);
-    driver.shaft(target_rpm < 0);
   }
 
   last_enc = current_enc;
@@ -286,8 +311,9 @@ Car::Car(int rightCS, int leftCS, int steerCS)
 
 void Car::applyMotorSpeeds()
 {
-  float directionAwareSteeringAngle = (speed >= 0) ? steeringAngle : -steeringAngle;
-  const float steeringAngleRad = directionAwareSteeringAngle * (M_PI / 180.0f);
+  // The turning center depends only on the steering angle, so the outer wheel is
+  // the same one driving forward and in reverse.
+  const float steeringAngleRad = steeringAngle * (M_PI / 180.0f);
   constexpr float minTurnAngle = 0.01f;
 
   if (fabsf(steeringAngleRad) < minTurnAngle)
