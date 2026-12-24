@@ -38,6 +38,26 @@
 #define STALL_DETECTION_COUNT 8
 #define SMALL_MOVEMENT_THRESHOLD 0.2f
 
+// Wheel speed measurement
+#define ENCODER_SAMPLE_INTERVAL_US 20000
+#define MAX_PLAUSIBLE_RPM 2000.0f
+
+// TMC5160 GSTAT flags
+#define GSTAT_RESET 0x01
+#define GSTAT_DRIVER_ERROR 0x02
+#define GSTAT_CHARGE_PUMP 0x04
+#define GSTAT_UNUSED_BITS 0xF8
+
+// Wait at least this long before re-enabling a driver that reported an error
+#define DRIVER_FAULT_HOLDOFF_MS 1000
+
+enum class DriverFault
+{
+  NONE,
+  POWER_LOST, // The driver restarted and has been configured again
+  ERROR       // Overheated or shorted
+};
+
 class SteeringMotor
 {
 public:
@@ -60,6 +80,7 @@ public:
   void setEncoderOffset(float offset);
   float getSteeringAngle() const;
   void updatePosition();
+  DriverFault handleDriverFault();
   float normalizeAngle(float angle) const;
 };
 
@@ -87,6 +108,7 @@ public:
   void begin();
   void setSpeed(float rpm);
   void updateControlLoop();
+  DriverFault handleDriverFault();
   float getCurrentRPM() const;
 };
 
@@ -117,8 +139,11 @@ private:
   uint32_t last_motor_update_ = 0;
   uint32_t last_steering_update_ = 0;
   bool driver_healthy_ = true;
+  uint32_t driver_error_time_ = 0;
+  uint32_t driver_holdoff_ms_ = 0;
 
   void applyMotorSpeeds();
+  void clearDriverFaults();
 };
 
 #endif // CAR_H

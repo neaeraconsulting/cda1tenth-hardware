@@ -175,10 +175,10 @@ The `car_controller` node communicates via the following ROS 2 topics:
 **`/car/car_state` (car_state_msg/CarState):**
 
 - `header`: ROS 2 header with timestamp and frame_id ("base_link")
-- `accel_x/y/z`: Accelerometer data (m/s²)
+- `accel_x/y/z`: Accelerometer data (g; multiply by 9.80665 for m/s²)
 - `gyro_x/y/z`: Gyroscope data (rad/s)
-- `speed`: Current car speed (m/s)
-- `steering_angle`: Actual steering angle (degrees)
+- `speed`: Commanded wheel speed (RPM), not measured
+- `steering_angle`: Actual steering angle (degrees), in the encoder's direction: a positive (left) turn command reads as a negative angle
 - `right_motor_rpm`: Right motor RPM
 - `left_motor_rpm`: Left motor RPM
 
@@ -379,14 +379,14 @@ The `/car/debug_data` topic publishes a Float32MultiArray with 20 elements conta
 | ----- | ----------------------- | ----------------------------- |
 | 0     | Status flag             | 1.0 = active                  |
 | 1     | Milliseconds timestamp  | ms                            |
-| 2     | Accelerometer X         | m/s²                          |
-| 3     | Accelerometer Y         | m/s²                          |
-| 4     | Accelerometer Z         | m/s²                          |
+| 2     | Accelerometer X         | g                             |
+| 3     | Accelerometer Y         | g                             |
+| 4     | Accelerometer Z         | g                             |
 | 5     | Gyroscope X             | rad/s                         |
 | 6     | Gyroscope Y             | rad/s                         |
 | 7     | Gyroscope Z             | rad/s                         |
-| 8     | Car speed               | m/s                           |
-| 9     | Steering angle          | degrees                       |
+| 8     | Commanded wheel speed   | RPM                           |
+| 9     | Commanded steering angle | degrees                      |
 | 10    | Connection state        | 0-3 (see System Architecture) |
 | 11    | Free heap memory        | bytes                         |
 | 12    | Total heap size         | bytes                         |
@@ -453,9 +453,15 @@ ros2 topic echo /car/debug_data
    ros2 topic echo /cmd_vel_filtered
    ```
 
+### Motors Stopped After a Driver Fault
+
+**Symptoms**: Car stops while driving and ignores speed commands
+
+A motor driver lost power (an E-stop, for example), overheated, or detected a short. The car stays stopped until the cause is gone and it receives a zero speed command (or no command for 200 ms). After overheating or a short, that stop command must come at least one second after the fault. The car never starts moving on its own when driver power returns.
+
 ### IMU Not Initializing
 
-**Symptoms**: LED flashes 3 times at startup, IMU data is zero
+**Symptoms**: LED flashes 3 times at startup, IMU data is zero. The firmware keeps looking for the IMU once per second.
 
 **Solutions**:
 

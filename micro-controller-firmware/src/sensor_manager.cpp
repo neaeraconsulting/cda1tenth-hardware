@@ -17,15 +17,22 @@ SensorManager::~SensorManager()
 
 bool SensorManager::initialize()
 {
-    // Initialize IMU
-    imu_.beginSPI(cs_pin_);
-    if (imu_.initialize(BASIC_SETTINGS))
+    // The motor drivers share this SPI bus. Deselect them before talking to the
+    // IMU, because car.begin() has not configured their chip select pins yet.
+    const int motor_cs_pins[] = {CS_RIGHT, CS_LEFT, CS_STEER};
+    for (int cs : motor_cs_pins)
     {
-        imu_initialized_ = true;
+        digitalWrite(cs, HIGH);
+        pinMode(cs, OUTPUT);
     }
-    else
+
+    // Initialize IMU
+    for (int attempt = 0; attempt < IMU_SETUP_ATTEMPTS && !setUpIMU(); attempt++)
     {
-        imu_initialized_ = false;
+        delay(IMU_SETUP_RETRY_DELAY_MS);
+    }
+    if (!imu_initialized_)
+    {
         return false;
     }
 
@@ -33,6 +40,33 @@ bool SensorManager::initialize()
     startSensorTask();
 
     return true;
+}
+
+// beginSPI() checks the IMU's identity. initialize() cannot be used for that, it
+// returns true even without an IMU.
+bool SensorManager::setUpIMU()
+{
+    last_setup_attempt_ms_ = millis();
+    imu_initialized_ = imu_.beginSPI(cs_pin_) && imu_.initialize(BASIC_SETTINGS);
+    failed_reads_ = 0;
+    return imu_initialized_;
+}
+
+// Reads from a missing IMU return ordinary numbers, so ask for its identity.
+bool SensorManager::isIMUResponding()
+{
+    uint8_t id = 0;
+    return imu_.readRegister(&id, WHO_AM_I_REG) == IMU_SUCCESS && id == IMU_ID;
+}
+
+void SensorManager::clearIMUData()
+{
+    sensor_data_.gyro_x = 0.0f;
+    sensor_data_.gyro_y = 0.0f;
+    sensor_data_.gyro_z = 0.0f;
+    sensor_data_.accel_x = 0.0f;
+    sensor_data_.accel_y = 0.0f;
+    sensor_data_.accel_z = 0.0f;
 }
 
 void SensorManager::cleanup()
@@ -58,6 +92,11 @@ void SensorManager::update()
     static uint32_t last_imu_read = 0;
     uint32_t now = millis();
 
+    if (!imu_initialized_ && (now - last_setup_attempt_ms_ >= IMU_RECONNECT_INTERVAL_MS))
+    {
+        setUpIMU();
+    }
+
     // Read IMU at 50Hz to match control loop frequency
     if (imu_initialized_ && (now - last_imu_read >= 20))
     {
@@ -68,8 +107,6 @@ void SensorManager::update()
     // Always try to get motor data (car is always initialized in new approach)
     sensor_data_.right_rpm = car.getRightMotorRPM();
     sensor_data_.left_rpm = car.getLeftMotorRPM();
-
-    updateSensorData();
 }
 
 bool SensorManager::isIMUReady() const
@@ -86,6 +123,19 @@ void SensorManager::readIMUData()
 {
     if (!imu_initialized_)
         return;
+
+    if (!isIMUResponding())
+    {
+        sensor_data_.data_valid = false;
+        // Ride out a single bad read, but never keep reporting an old yaw rate.
+        if (++failed_reads_ >= IMU_MAX_FAILED_READS)
+        {
+            clearIMUData();
+            imu_initialized_ = false;
+        }
+        return;
+    }
+    failed_reads_ = 0;
 
     // Read IMU data with error checking
     float gyro_x = imu_.readFloatGyroX() * (M_PI / 180.0f);
@@ -119,11 +169,4 @@ void SensorManager::readIMUData()
         // Mark data as invalid if we got bad readings
         sensor_data_.data_valid = false;
     }
-}
-
-void SensorManager::updateSensorData()
-{
-    // Direct update - no mutex needed in single-threaded design
-    sensor_data_.last_update_ms = millis();
-    sensor_data_.data_valid = true;
 }

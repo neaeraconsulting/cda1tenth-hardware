@@ -5,6 +5,11 @@
 #include <SparkFunLSM6DSO.h>
 
 #define CS_IMU 14
+#define IMU_ID 0x6C
+#define IMU_SETUP_ATTEMPTS 5
+#define IMU_SETUP_RETRY_DELAY_MS 10
+#define IMU_RECONNECT_INTERVAL_MS 1000
+#define IMU_MAX_FAILED_READS 5
 
 struct SensorData {
     float gyro_x = 0.0f;
@@ -49,13 +54,17 @@ private:
     LSM6DSO imu_;
     bool imu_initialized_;
     int cs_pin_;
+    int failed_reads_ = 0;
+    uint32_t last_setup_attempt_ms_ = 0;
     
     // Sensor data
     SensorData sensor_data_;
     
     // Internal methods
+    bool setUpIMU();
+    bool isIMUResponding();
+    void clearIMUData();
     void readIMUData();
-    void updateSensorData();
 };
 
 #endif // SENSOR_MANAGER_H

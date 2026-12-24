@@ -120,7 +120,7 @@ static void test_car_does_not_take_off_when_driver_power_returns()
   sim::drive(0.3, 0.0, 2000); // Still commanded to drive
   assertStopped();
 
-  sim::drive(0.0, 0.0, 1500);
+  sim::drive(0.0, 0.0, 200);
   sim::drive(0.3, 0.0, 1000);
   assertDriving();
 }
@@ -151,7 +151,7 @@ static void test_driver_error_stops_the_whole_car_until_a_stop_command()
   sim::bootAndConnect();
   sim::drive(0.3, 0.0, 1000);
   sim::right.gstat = kGstatDriverError;
-  sim::drive(0.3, 0.0, 1500);
+  sim::drive(0.3, 0.0, 5000); // Must not clear by itself
   assertStopped();
   TEST_ASSERT_EQUAL_MESSAGE(0, sim::right.toff, "a shorted driver must stay off");
 
