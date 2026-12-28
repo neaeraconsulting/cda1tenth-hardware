@@ -25,6 +25,11 @@
 #define DRIVE_RUN_CURRENT_MA 800
 #define DRIVE_HOLD_MULTIPLIER 0.30f
 
+// TMC5160 velocity modes: 1 runs in the positive direction, 2 in the negative.
+// Positive wheel RPM is the motor's negative direction on this car.
+#define DRIVE_RAMPMODE_POSITIVE_RPM 2
+#define DRIVE_RAMPMODE_NEGATIVE_RPM 1
+
 // Steering sensor parameters
 #define STEERING_SENSOR_PIN 18
 #define STEERING_SENSOR_MAX_VALUE 4095.0f
@@ -59,6 +64,7 @@ public:
   void enableMotor(bool enable);
   void setEncoderOffset(float offset);
   float getSteeringAngle() const;
+  void syncDriverPosition();
   void updatePosition();
   float normalizeAngle(float angle) const;
 };
@@ -75,6 +81,7 @@ public:
   // Control loop variables
   int32_t last_enc = 0;
   float step_rate_cmd = 0.0f;
+  bool reverse_cmd = false;
   float current_rpm = 0.0f;
 
   // Non-blocking control state
