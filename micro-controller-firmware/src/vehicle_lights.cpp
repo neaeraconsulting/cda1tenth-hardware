@@ -5,6 +5,24 @@ static const RgbColor BluetoothBlue = {0, 45, 127};
 static const uint8_t SignalBrightnessNumerator = 2;
 static const uint8_t SignalBrightnessDenominator = 3;
 
+static RgbColor scaleColor(RgbColor color, uint8_t numerator, uint8_t denominator)
+{
+  if (denominator == 0)
+  {
+    return color;
+  }
+
+  return {
+      static_cast<uint8_t>((static_cast<uint16_t>(color.red) * numerator) / denominator),
+      static_cast<uint8_t>((static_cast<uint16_t>(color.green) * numerator) / denominator),
+      static_cast<uint8_t>((static_cast<uint16_t>(color.blue) * numerator) / denominator)};
+}
+
+static uint32_t toStripColor(RgbColor color)
+{
+  return Adafruit_NeoPixel::Color(color.red, color.green, color.blue);
+}
+
 FrontLights::FrontLights(uint8_t pin)
     : strip_(LightCount, pin, NEO_GRB + NEO_KHZ800)
 {
@@ -267,24 +285,6 @@ void FrontLights::setOutputPixel(uint8_t index, RgbColor color)
   strip_.setPixelColor(index, toStripColor(color));
 }
 
-RgbColor FrontLights::scaleColor(RgbColor color, uint8_t numerator, uint8_t denominator) const
-{
-  if (denominator == 0)
-  {
-    return color;
-  }
-
-  return {
-      static_cast<uint8_t>((static_cast<uint16_t>(color.red) * numerator) / denominator),
-      static_cast<uint8_t>((static_cast<uint16_t>(color.green) * numerator) / denominator),
-      static_cast<uint8_t>((static_cast<uint16_t>(color.blue) * numerator) / denominator)};
-}
-
-uint32_t FrontLights::toStripColor(RgbColor color) const
-{
-  return strip_.Color(color.red, color.green, color.blue);
-}
-
 RearLights::RearLights(uint8_t pin)
     : strip_(LightCount, pin, NEO_GRB + NEO_KHZ800)
 {
@@ -535,22 +535,4 @@ void RearLights::setOutputPixel(uint8_t index, RgbColor color)
   }
 
   strip_.setPixelColor(index, toStripColor(color));
-}
-
-RgbColor RearLights::scaleColor(RgbColor color, uint8_t numerator, uint8_t denominator) const
-{
-  if (denominator == 0)
-  {
-    return color;
-  }
-
-  return {
-      static_cast<uint8_t>((static_cast<uint16_t>(color.red) * numerator) / denominator),
-      static_cast<uint8_t>((static_cast<uint16_t>(color.green) * numerator) / denominator),
-      static_cast<uint8_t>((static_cast<uint16_t>(color.blue) * numerator) / denominator)};
-}
-
-uint32_t RearLights::toStripColor(RgbColor color) const
-{
-  return strip_.Color(color.red, color.green, color.blue);
 }

@@ -31,7 +31,7 @@ public:
   static const uint8_t HeadlightCenterIndex = 3;
   static const uint8_t HeadlightRightIndex = 4;
 
-  FrontLights(uint8_t pin);
+  explicit FrontLights(uint8_t pin);
 
   void begin();
   void update(unsigned long now_ms);
@@ -76,8 +76,6 @@ private:
   void advanceConnectedBlink(unsigned long now_ms);
   void renderConnectedBlink();
   void setOutputPixel(uint8_t index, RgbColor color);
-  RgbColor scaleColor(RgbColor color, uint8_t numerator, uint8_t denominator) const;
-  uint32_t toStripColor(RgbColor color) const;
 };
 
 class RearLights
@@ -92,7 +90,7 @@ public:
   static const uint8_t LeftInnerSignalIndex = 5;
   static const uint8_t LeftOuterSignalIndex = 6;
 
-  RearLights(uint8_t pin);
+  explicit RearLights(uint8_t pin);
 
   void begin();
   void update(unsigned long now_ms);
@@ -134,8 +132,6 @@ private:
   void advanceConnectedBlink(unsigned long now_ms);
   void renderConnectedBlink();
   void setOutputPixel(uint8_t index, RgbColor color);
-  RgbColor scaleColor(RgbColor color, uint8_t numerator, uint8_t denominator) const;
-  uint32_t toStripColor(RgbColor color) const;
 };
 
 #endif // VEHICLE_LIGHTS_H
