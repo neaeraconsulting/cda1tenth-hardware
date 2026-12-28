@@ -22,6 +22,7 @@
 
 #include "car.h"
 #include "sensor_manager.h"
+#include "usb_link.h"
 
 // Only for functions returning bool: report the failure so the caller can retry.
 #ifndef RCCHECK
@@ -69,6 +70,7 @@
 #define LOOP_STALL_TIMEOUT_MS 500
 #define LOOP_STALL_CHECK_MS 50
 #define STALL_RECOVERY_MS 500
+#define USB_JAM_RESTART_MS 2000
 #define TIME_SYNC_TIMEOUT_MS 100
 #define TIME_SYNC_ATTEMPTS 3
 #define MIN_VELOCITY_THRESHOLD 0.01f
@@ -100,7 +102,7 @@ rcl_timer_t kinematics_timer;
 // Global objects
 Car car(CS_RIGHT, CS_LEFT, CS_STEER);
 SensorManager sensor_manager;
-USBCDC USBSerial;
+UsbLink USBSerial;
 
 // State management
 unsigned long long time_offset = 0;
@@ -109,6 +111,9 @@ unsigned long prev_cmd_time = 0;
 // Shared with the stall monitor, which runs in the esp_timer task
 volatile uint32_t last_loop_time = 0;
 volatile bool motors_released = false;
+
+// Set once an agent has answered since the last reset
+bool agent_seen = false;
 
 // Runtime parameters (updated from car_config message)
 float max_steering_angle = MAX_STEERING_ANGLE_DEG;
@@ -133,6 +138,7 @@ bool commandTimedOut();
 void startStallMonitor();
 void stallMonitorCallback(void *arg);
 void recoverFromStall();
+void restartIfUsbJammed();
 void publishData();
 bool syncTime();
 struct timespec getTime();
@@ -171,7 +177,7 @@ void setup()
   USB.begin();
   USBSerial.begin(921600);
 
-  while (!USBSerial)
+  while (!USBSerial.hostConnected())
   {
     delay(10);
     flashLED(1);
@@ -229,6 +235,7 @@ void loop()
     }
     break;
   case AGENT_CONNECTED:
+    agent_seen = true;
     digitalWrite(LED_PIN, HIGH);
     static bool connection_announced = false;
     if (!connection_announced)
@@ -259,6 +266,7 @@ void loop()
     stopVehicle();
   }
   recoverFromStall();
+  restartIfUsbJammed();
 
   car.updateControlLoops();
   last_loop_time = millis();
@@ -514,6 +522,18 @@ void recoverFromStall()
   {
     motors_released = false;
     digitalWrite(EN_PIN, LOW);
+  }
+}
+
+// A jammed USB port does not recover on its own. By now the connection has timed
+// out and the car has been told to stop, so restart to bring the port back. Before
+// the first connection the host may simply not be reading, so leave it alone.
+void restartIfUsbJammed()
+{
+  if (agent_seen && USBSerial.jammedMs() >= USB_JAM_RESTART_MS)
+  {
+    digitalWrite(EN_PIN, HIGH);
+    ESP.restart();
   }
 }
 

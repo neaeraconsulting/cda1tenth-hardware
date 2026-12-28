@@ -38,7 +38,7 @@ constexpr rclc_executor_handle_invocation_t ON_NEW_DATA = 0;
 template <typename T> const rosidl_message_type_support_t *sim_type_support();
 #define ROSIDL_GET_MSG_TYPE_SUPPORT(pkg, dir, name) sim_type_support<pkg##__##dir##__##name>()
 
-void set_microros_serial_transports(USBCDC &serial);
+void set_microros_serial_transports(Stream &serial);
 
 rcl_allocator_t rcl_get_default_allocator();
 rcl_node_t rcl_get_zero_initialized_node();

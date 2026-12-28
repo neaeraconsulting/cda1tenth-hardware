@@ -294,6 +294,83 @@ static void test_blocked_loop_keeps_holding_torque_at_standstill()
   TEST_ASSERT_EQUAL(LOW, sim::pins()[EN_PIN].level);
 }
 
+// ---- A jammed USB send buffer ----
+
+static void test_usb_jam_does_not_lock_up()
+{
+  sim::bootAndConnect();
+  sim::drive(0.3, 0.0, 1000);
+  sim::usb().jammed = true;
+  sim::hangAfter(5000); // Includes the LED code for a lost connection
+  mustReturn([] {
+    try
+    {
+      sim::run(1000);
+    }
+    catch (const sim::McuRestarted &)
+    {
+      // Restarting is fine, as long as the wheels have stopped by then.
+    }
+  });
+  assertStopped();
+}
+
+static void test_usb_jam_restarts_the_mcu_and_reconnects()
+{
+  sim::bootAndConnect();
+  sim::usb().jammed = true;
+  sim::hangAfter(10000);
+  bool restarted = false;
+  mustReturn([&restarted] {
+    try
+    {
+      sim::run(5000);
+    }
+    catch (const sim::McuRestarted &)
+    {
+      restarted = true;
+    }
+  });
+  TEST_ASSERT_TRUE_MESSAGE(restarted, "the board stayed silent");
+
+  sim::resetMcu();
+  sim::bootAndConnect();
+  sim::drive(0.3, 0.0, 1000);
+  assertDriving();
+}
+
+static void test_closed_port_does_not_restart_the_mcu()
+{
+  sim::bootAndConnect();
+  sim::usb().port_open = false;
+  sim::run(10000);
+  sim::usb().port_open = true;
+  sim::run(2000);
+  TEST_ASSERT_EQUAL(AGENT_CONNECTED, state);
+}
+
+static void test_connects_when_the_library_misses_the_open_port()
+{
+  sim::usb().flag_stuck = true;
+  sim::hangAfter(30000);
+  mustReturn([] { sim::bootAndConnect(); });
+  sim::drive(0.3, 0.0, 1000);
+  assertDriving();
+}
+
+// Without this, a host that opens the port but never reads it would keep the
+// board restarting forever.
+static void test_no_restart_before_the_first_connection()
+{
+  setup();
+  sim::usb().jammed = true;
+  sim::hangAfter(20000);
+  mustReturn([] { sim::run(10000); });
+  sim::usb().jammed = false;
+  sim::run(2000);
+  TEST_ASSERT_EQUAL(AGENT_CONNECTED, state);
+}
+
 int main()
 {
   UNITY_BEGIN();
@@ -313,5 +390,10 @@ int main()
   RUN_TEST(test_blocked_loop_releases_the_motors);
   RUN_TEST(test_car_drives_again_after_a_blocked_loop);
   RUN_TEST(test_blocked_loop_keeps_holding_torque_at_standstill);
+  RUN_TEST(test_usb_jam_does_not_lock_up);
+  RUN_TEST(test_usb_jam_restarts_the_mcu_and_reconnects);
+  RUN_TEST(test_closed_port_does_not_restart_the_mcu);
+  RUN_TEST(test_connects_when_the_library_misses_the_open_port);
+  RUN_TEST(test_no_restart_before_the_first_connection);
   return UNITY_END();
 }

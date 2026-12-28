@@ -38,6 +38,12 @@ struct FirmwareHung : std::runtime_error
   using std::runtime_error::runtime_error;
 };
 
+// Thrown by ESP.restart(). Call resetMcu() and bootAndConnect() to carry on.
+struct McuRestarted : std::runtime_error
+{
+  using std::runtime_error::runtime_error;
+};
+
 struct TmcChip
 {
   bool powered = true;
@@ -91,6 +97,15 @@ struct Agent
   int64_t epoch_offset_ms = 1700000000000LL; // ROS time minus millis()
 };
 Agent &agent();
+
+struct Usb
+{
+  bool port_open = true; // The host has the serial port open
+  bool flag_stuck = false; // USBCDC still reports "not connected", as the real one can
+                           // after the port is closed and opened again
+  bool jammed = false;   // Nothing leaves the send buffer. Cleared by a reset.
+};
+Usb &usb();
 
 int &live_entities(); // micro-ROS handles created and not yet finalized
 std::vector<car_state_msg__msg__CarState> &car_states();

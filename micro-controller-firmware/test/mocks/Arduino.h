@@ -33,5 +33,6 @@ struct EspClass
   uint32_t getFreeHeap() const { return 200000; }
   uint32_t getHeapSize() const { return 300000; }
   uint32_t getCpuFreqMHz() const { return 240; }
+  [[noreturn]] void restart() const; // Throws sim::McuRestarted
 };
 extern const EspClass ESP;
