@@ -1,6 +1,7 @@
 #include "sim.h"
 #include "tusb.h"
 #include "usb_link.h"
+#include "vehicle_lights.h"
 
 #include <TMCStepper.h>
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <string_view>
 #include <micro_ros_platformio.h>
 #include <std_msgs/msg/float32_multi_array.h>
+#include <std_msgs/msg/string.h>
 
 #include "SPI.h"
 #include "USB.h"
@@ -29,6 +31,8 @@ extern float max_rpm;
 extern float wheel_radius;
 extern bool agent_seen;
 extern UsbLink USBSerial;
+extern FrontLights front_lights;
+extern RearLights rear_lights;
 
 struct esp_timer
 {
@@ -89,6 +93,8 @@ struct World
   std::map<const rcl_publisher_t *, std::string> publisher_types;
   geometry_msgs__msg__Twist next_twist{};
   car_config_msg__msg__CarConfig next_config{};
+  std::string next_light_command;
+  std::map<int, std::array<uint32_t, 7>> shown_pixels;
   std::vector<car_state_msg__msg__CarState> car_states;
   std::vector<std::vector<float>> debug_data;
   rmw_context_t handle_target{};
@@ -278,6 +284,8 @@ void resetMcu()
   wheel_radius = 0.0325f;
   agent_seen = false;
   USBSerial = UsbLink();
+  front_lights = FrontLights(16);
+  rear_lights = RearLights(15);
 }
 
 void sendCommand(double linear_x, double angular_z)
@@ -287,6 +295,14 @@ void sendCommand(double linear_x, double angular_z)
   world().next_twist.angular.z = angular_z;
   markPending("geometry_msgs__msg__Twist");
 }
+
+void sendLightCommand(const std::string &command)
+{
+  world().next_light_command = command;
+  markPending("std_msgs__msg__String");
+}
+
+const std::array<uint32_t, 7> &shownPixels(int pin) { return world().shown_pixels[pin]; }
 
 void sendConfig(const car_config_msg__msg__CarConfig &config)
 {
@@ -361,6 +377,10 @@ esp_err_t esp_timer_start_periodic(esp_timer_handle_t timer, uint64_t period_us)
   timer->next_ms = world().clock_ms + timer->period_ms;
   return ESP_OK;
 }
+
+// ---- Light strips ----
+
+void Adafruit_NeoPixel::show() const { world().shown_pixels[pin_] = pixels_; }
 
 // ---- USB ----
 
@@ -476,6 +496,7 @@ TYPE_SUPPORT(car_state_msg__msg__CarState)
 TYPE_SUPPORT(std_msgs__msg__Float32MultiArray)
 TYPE_SUPPORT(geometry_msgs__msg__Twist)
 TYPE_SUPPORT(car_config_msg__msg__CarConfig)
+TYPE_SUPPORT(std_msgs__msg__String)
 
 void set_microros_serial_transports(Stream &serial) { world().transport = &serial; }
 
@@ -624,6 +645,14 @@ rcl_ret_t rclc_executor_spin_some(rclc_executor_t *, uint64_t timeout_ns)
       ready = true;
       if (subscription.type == "geometry_msgs__msg__Twist")
         *(geometry_msgs__msg__Twist *)subscription.buffer = world().next_twist;
+      else if (subscription.type == "std_msgs__msg__String")
+      {
+        auto &text = ((std_msgs__msg__String *)subscription.buffer)->data;
+        // micro-ROS drops a message that does not fit.
+        if (world().next_light_command.size() >= text.capacity)
+          continue;
+        text.size = world().next_light_command.copy(text.data, text.capacity);
+      }
       else
         *(car_config_msg__msg__CarConfig *)subscription.buffer = world().next_config;
       subscription.callback(subscription.buffer);

@@ -163,7 +163,7 @@ static void test_failed_setup_calls_are_cleaned_up_and_retried()
     });
     TEST_ASSERT_EQUAL_MESSAGE(AGENT_CONNECTED, state, call);
     // 1 context, 1 node, 2 publishers, 2 subscriptions, 3 timers, 1 executor
-    TEST_ASSERT_EQUAL_MESSAGE(10, sim::live_entities(), call);
+    TEST_ASSERT_EQUAL_MESSAGE(11, sim::live_entities(), call);
   }
 }
 

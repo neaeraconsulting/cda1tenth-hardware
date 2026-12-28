@@ -35,6 +35,8 @@ The firmware uses the following GPIO pins on the ESP32-S3:
 | IO 4                 | EN_PIN          | Motor enable pin                                                   |
 | IO 18                | STEERING_SENSOR | Steering angle sensor (analog input)                               |
 | IO 37                | LED_PIN         | Status LED                                                         |
+| IO 15 (LED0)         | BACK_LIGHTS     | Rear light strip, 7 RGB pixels (WS2812)                            |
+| IO 16 (LED1)         | FRONT_LIGHTS    | Front light strip, 7 RGB pixels (WS2812)                           |
 | **Other Pins**       |                 |                                                                    |
 | IO 0                 | BOOT            | Boot mode selection (normally floating, can be pulled low with S2) |
 | EN                   | RESET           | Reset pin (normally pulled up, can be pulled low with S1)          |
@@ -149,6 +151,7 @@ The `car_controller` node communicates via the following ROS 2 topics:
 | ------------------- | -------------------------- | --------------------------------------- | ----------------------------- |
 | `/cmd_vel_filtered` | `geometry_msgs/Twist`      | Velocity commands (linear.x, angular.z) | Variable                      |
 | `/car/config`       | `car_config_msg/CarConfig` | Configuration parameters                | 1 Hz (from car_odometry node) |
+| `/car/light_command` | `std_msgs/String`         | Light commands, see below               | Variable                      |
 
 **`/cmd_vel_filtered` (geometry_msgs/Twist):**
 
@@ -164,6 +167,15 @@ The `car_controller` node communicates via the following ROS 2 topics:
 - `encoder_offset`: Steering encoder offset (degrees)
 - `max_steering_angle`: Maximum steering angle (degrees)
 - `max_rpm`: Maximum motor RPM
+
+**`/car/light_command` (std_msgs/String):**
+
+- `headlights on`, `headlights off`
+- `brake on`, `brake off`
+- `reverse on`, `reverse off`
+- `signal left`, `signal right`, `signal hazard`, `signal off`
+
+The firmware only shows what it is told; the sender decides when to brake or cancel a signal. Pixels 0 and 1 are the right signal, 2 to 4 the headlights or brake lights, and 5 and 6 the left signal. The outer two rear pixels turn white in reverse. Both strips show a blue animation until the agent connects.
 
 ### Publications
 

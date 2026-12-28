@@ -17,12 +17,14 @@
 #include <string.h>
 #include <geometry_msgs/msg/vector3.h>
 #include <std_msgs/msg/header.h>
+#include <std_msgs/msg/string.h>
 #include <car_state_msg/msg/car_state.h>
 #include <car_config_msg/msg/car_config.h>
 
 #include "car.h"
 #include "sensor_manager.h"
 #include "usb_link.h"
+#include "vehicle_lights.h"
 
 // Only for functions returning bool: report the failure so the caller can retry.
 #ifndef RCCHECK
@@ -59,6 +61,8 @@
 
 // Pin definitions
 #define LED_PIN 37
+#define BACK_LIGHTS_PIN 15
+#define FRONT_LIGHTS_PIN 16
 
 // Default parameter values
 #define DEFAULT_ENCODER_OFFSET 187.5f
@@ -83,12 +87,14 @@ rcl_publisher_t car_state_publisher;
 rcl_publisher_t debug_publisher;
 rcl_subscription_t twist_subscriber;
 rcl_subscription_t car_config_subscriber;
+rcl_subscription_t light_command_subscriber;
 
 // ROS Messages
 car_state_msg__msg__CarState car_state_msg;
 std_msgs__msg__Float32MultiArray debug_msg;
 geometry_msgs__msg__Twist twist_msg;
 car_config_msg__msg__CarConfig car_config_msg;
+std_msgs__msg__String light_command_msg;
 
 // ROS Infrastructure
 rclc_executor_t executor;
@@ -103,6 +109,8 @@ rcl_timer_t kinematics_timer;
 Car car(CS_RIGHT, CS_LEFT, CS_STEER);
 SensorManager sensor_manager;
 UsbLink USBSerial;
+FrontLights front_lights(FRONT_LIGHTS_PIN);
+RearLights rear_lights(BACK_LIGHTS_PIN);
 
 // State management
 unsigned long long time_offset = 0;
@@ -147,9 +155,14 @@ void debugCallback(rcl_timer_t *timer, int64_t last_call_time);
 void kinematicsCallback(rcl_timer_t *timer, int64_t last_call_time);
 void twistCallback(const void *msgin);
 void carConfigCallback(const void *msgin);
+void lightCommandCallback(const void *msgin);
+void showWaitingLights(bool waiting);
 
 // Data arrays for multi-array messages
 float debug_data_array[20];
+
+// The longest light command is 14 characters
+char light_command_buffer[64];
 
 void setup()
 {
@@ -174,6 +187,10 @@ void setup()
   car.begin();
   startStallMonitor();
 
+  front_lights.begin();
+  rear_lights.begin();
+  showWaitingLights(true);
+
   USB.begin();
   USBSerial.begin(921600);
 
@@ -193,6 +210,11 @@ void setup()
   std_msgs__msg__Float32MultiArray__init(&debug_msg);
   geometry_msgs__msg__Twist__init(&twist_msg);
   car_config_msg__msg__CarConfig__init(&car_config_msg);
+  std_msgs__msg__String__init(&light_command_msg);
+
+  light_command_msg.data.data = light_command_buffer;
+  light_command_msg.data.capacity = sizeof(light_command_buffer);
+  light_command_msg.data.size = 0;
 
   debug_msg.data.data = debug_data_array;
   debug_msg.data.capacity = 20;
@@ -212,6 +234,10 @@ void loop()
     flashLED(7);
     loop_started = true;
   }
+
+  const unsigned long lights_now = millis();
+  front_lights.update(lights_now);
+  rear_lights.update(lights_now);
 
   switch (state)
   {
@@ -233,6 +259,10 @@ void loop()
       flashLED(4);
       destroyEntities();
     }
+    else
+    {
+      showWaitingLights(false);
+    }
     break;
   case AGENT_CONNECTED:
     agent_seen = true;
@@ -250,6 +280,7 @@ void loop()
     }
     break;
   case AGENT_DISCONNECTED:
+    showWaitingLights(true);
     digitalWrite(LED_PIN, LOW);
     flashLED(5);
     destroyEntities();
@@ -363,6 +394,7 @@ bool createEntities()
   debug_publisher = rcl_get_zero_initialized_publisher();
   twist_subscriber = rcl_get_zero_initialized_subscription();
   car_config_subscriber = rcl_get_zero_initialized_subscription();
+  light_command_subscriber = rcl_get_zero_initialized_subscription();
   control_timer = rcl_get_zero_initialized_timer();
   debug_timer = rcl_get_zero_initialized_timer();
   kinematics_timer = rcl_get_zero_initialized_timer();
@@ -395,6 +427,12 @@ bool createEntities()
       ROSIDL_GET_MSG_TYPE_SUPPORT(car_config_msg, msg, CarConfig),
       "car/config"));
 
+  RCCHECK(rclc_subscription_init_best_effort(
+      &light_command_subscriber,
+      &node,
+      ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String),
+      "car/light_command"));
+
   const unsigned int control_timeout = 20;
   RCCHECK(rclc_timer_init_default(
       &control_timer,
@@ -416,8 +454,8 @@ bool createEntities()
       RCL_MS_TO_NS(kinematics_timeout),
       kinematicsCallback));
 
-  // 2 subscriptions + 3 timers = 5 handles
-  RCCHECK(rclc_executor_init(&executor, &support.context, 5, &allocator));
+  // 3 subscriptions + 3 timers = 6 handles
+  RCCHECK(rclc_executor_init(&executor, &support.context, 6, &allocator));
 
   RCCHECK(rclc_executor_add_subscription(
       &executor,
@@ -430,6 +468,12 @@ bool createEntities()
       &car_config_subscriber,
       &car_config_msg,
       &carConfigCallback,
+      ON_NEW_DATA));
+  RCCHECK(rclc_executor_add_subscription(
+      &executor,
+      &light_command_subscriber,
+      &light_command_msg,
+      &lightCommandCallback,
       ON_NEW_DATA));
   RCCHECK(rclc_executor_add_timer(&executor, &control_timer));
   RCCHECK(rclc_executor_add_timer(&executor, &debug_timer));
@@ -447,6 +491,7 @@ bool destroyEntities()
   rc += rcl_publisher_fini(&debug_publisher, &node);
   rc += rcl_subscription_fini(&twist_subscriber, &node);
   rc += rcl_subscription_fini(&car_config_subscriber, &node);
+  rc += rcl_subscription_fini(&light_command_subscriber, &node);
   rc += rcl_node_fini(&node);
   rc += rcl_timer_fini(&control_timer);
   rc += rcl_timer_fini(&debug_timer);
@@ -535,6 +580,53 @@ void restartIfUsbJammed()
     digitalWrite(EN_PIN, HIGH);
     ESP.restart();
   }
+}
+
+// Blue animation while there is no agent, and a double blink when it connects
+void showWaitingLights(bool waiting)
+{
+  front_lights.setWaitingForConnection(waiting);
+  rear_lights.setWaitingForConnection(waiting);
+  if (!waiting)
+  {
+    front_lights.playConnectionBlink();
+    rear_lights.playConnectionBlink();
+  }
+}
+
+// Unknown commands are ignored.
+void lightCommandCallback(const void *msgin)
+{
+  const std_msgs__msg__String *message = (const std_msgs__msg__String *)msgin;
+  if (message == NULL || message->data.data == NULL)
+  {
+    return;
+  }
+
+  const char *text = message->data.data;
+  const size_t length = message->data.size;
+  auto is = [text, length](const char *command)
+  { return length == strlen(command) && memcmp(text, command, length) == 0; };
+  auto setSignal = [](FrontLights::SignalState signal)
+  {
+    front_lights.setSignalState(signal);
+    rear_lights.setSignalState(signal);
+  };
+
+  if (is("headlights on") || is("headlights off"))
+    front_lights.setHeadlights(is("headlights on"));
+  else if (is("brake on") || is("brake off"))
+    rear_lights.setBrakeLights(is("brake on"));
+  else if (is("reverse on") || is("reverse off"))
+    rear_lights.setReverse(is("reverse on"));
+  else if (is("signal left"))
+    setSignal(FrontLights::SignalState::Left);
+  else if (is("signal right"))
+    setSignal(FrontLights::SignalState::Right);
+  else if (is("signal hazard"))
+    setSignal(FrontLights::SignalState::Hazard);
+  else if (is("signal off"))
+    setSignal(FrontLights::SignalState::Off);
 }
 
 void moveBase()

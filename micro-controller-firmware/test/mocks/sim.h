@@ -125,6 +125,11 @@ void powerOn();
 void resetMcu();
 
 void sendCommand(double linear_x, double angular_z);
+// Text for /car/light_command
+void sendLightCommand(const std::string &command);
+// What the light strip on this pin shows, as 0xRRGGBB
+const std::array<uint32_t, 7> &shownPixels(int pin);
+
 void sendConfig(const car_config_msg__msg__CarConfig &config);
 car_config_msg__msg__CarConfig defaultConfig();
 
