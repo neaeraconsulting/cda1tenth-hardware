@@ -5,7 +5,8 @@
 #include <SparkFunLSM6DSO.h>
 
 #define CS_IMU 14
-#define IMU_ID 0x6C
+#define IMU_ID_LSM6DSO 0x6C
+#define IMU_ID_LSM6DS3TR_C 0x6A // Same registers and scales, fitted on some boards
 #define IMU_SETUP_ATTEMPTS 5
 #define IMU_SETUP_RETRY_DELAY_MS 10
 #define IMU_RECONNECT_INTERVAL_MS 1000

@@ -11,7 +11,7 @@ This firmware runs on an ESP32-S3 microcontroller to control a 1/10th scale auto
   - One for steering motor
   - One for left drive motor
   - One for right drive motor
-- **LSM6DSO IMU** sensor (6-DOF accelerometer/gyroscope)
+- **LSM6DSO IMU** sensor (6-DOF accelerometer/gyroscope). Some boards carry the compatible LSM6DS3TR-C, which also works
 - **Motors**: Stepper motors for drive and steering
 - **Power Supply**: Appropriate voltage/current for motors and ESP32
 - **USB-C Cable**: For programming and micro-ROS communication

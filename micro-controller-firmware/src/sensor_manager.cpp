@@ -42,12 +42,13 @@ bool SensorManager::initialize()
     return true;
 }
 
-// beginSPI() checks the IMU's identity. initialize() cannot be used for that, it
-// returns true even without an IMU.
+// The library's own checks do not help here: beginSPI() only accepts the LSM6DSO,
+// and initialize() returns true even without an IMU.
 bool SensorManager::setUpIMU()
 {
     last_setup_attempt_ms_ = millis();
-    imu_initialized_ = imu_.beginSPI(cs_pin_) && imu_.initialize(BASIC_SETTINGS);
+    imu_.beginSPI(cs_pin_);
+    imu_initialized_ = isIMUResponding() && imu_.initialize(BASIC_SETTINGS);
     failed_reads_ = 0;
     return imu_initialized_;
 }
@@ -56,7 +57,8 @@ bool SensorManager::setUpIMU()
 bool SensorManager::isIMUResponding()
 {
     uint8_t id = 0;
-    return imu_.readRegister(&id, WHO_AM_I_REG) == IMU_SUCCESS && id == IMU_ID;
+    return imu_.readRegister(&id, WHO_AM_I_REG) == IMU_SUCCESS &&
+           (id == IMU_ID_LSM6DSO || id == IMU_ID_LSM6DS3TR_C);
 }
 
 void SensorManager::clearIMUData()
