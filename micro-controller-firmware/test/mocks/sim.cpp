@@ -424,7 +424,7 @@ status_t LSM6DSO::readRegister(uint8_t *out, uint8_t) const
     sim::imu().failed_probes--;
     responds = false;
   }
-  *out = responds ? 0x6C : 0xFF;
+  *out = responds ? sim::imu().id : 0xFF;
   return IMU_SUCCESS; // The real library reports success for any SPI transfer.
 }
 float LSM6DSO::readFloatGyroX() const { return imuValue(sim::imu().gyro_dps[0], 0.0175f); }

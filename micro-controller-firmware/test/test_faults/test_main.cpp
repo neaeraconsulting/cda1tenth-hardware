@@ -35,6 +35,17 @@ static void test_motor_drivers_do_not_disturb_imu_setup()
   TEST_ASSERT_FLOAT_WITHIN(0.01, 1.5708, sim::car_states().back().gyro_z);
 }
 
+// Some boards carry an LSM6DS3TR-C. It uses the same registers with another ID.
+static void test_imu_variant_on_some_boards_is_accepted()
+{
+  sim::imu().id = 0x6A;
+  sim::imu().gyro_dps[2] = 90;
+  sim::bootAndConnect();
+  sim::run(500);
+  TEST_ASSERT_TRUE(sensor_manager.isIMUReady());
+  TEST_ASSERT_FLOAT_WITHIN(0.01, 1.5708, sim::car_states().back().gyro_z);
+}
+
 static void test_missing_imu_is_reported()
 {
   sim::imu().present = false;
@@ -197,6 +208,7 @@ int main()
 {
   UNITY_BEGIN();
   RUN_TEST(test_motor_drivers_do_not_disturb_imu_setup);
+  RUN_TEST(test_imu_variant_on_some_boards_is_accepted);
   RUN_TEST(test_missing_imu_is_reported);
   RUN_TEST(test_missing_imu_does_not_publish_made_up_values);
   RUN_TEST(test_imu_that_needs_a_few_tries_still_works);
