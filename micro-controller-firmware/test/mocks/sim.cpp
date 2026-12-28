@@ -503,6 +503,10 @@ void set_microros_serial_transports(Stream &serial) { world().transport = &seria
 // Only whether the bytes get out matters. sim::agent() stands in for the replies.
 static bool sendToHost(size_t size)
 {
+  if (world().transport == nullptr)
+  {
+    return false;
+  }
   const std::vector<uint8_t> packet(size);
   return world().transport->write(packet.data(), packet.size()) == packet.size();
 }
