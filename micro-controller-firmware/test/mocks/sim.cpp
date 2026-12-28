@@ -77,6 +77,8 @@ struct World
   std::vector<std::unique_ptr<esp_timer>> esp_timers;
 
   sim::Agent agent;
+  sim::Usb usb;
+  Stream *transport = nullptr;
   int live_entities = 0;
   std::map<rcl_subscription_t *, Subscription> subscriptions;
   std::map<rcl_timer_t *, RosTimer> ros_timers;
@@ -181,6 +183,7 @@ std::array<Pin, 64> &pins() { return world().pins; }
 double &wheel_angle_deg() { return world().wheel_angle_deg; }
 Imu &imu() { return world().imu; }
 Agent &agent() { return world().agent; }
+Usb &usb() { return world().usb; }
 int &live_entities() { return world().live_entities; }
 std::vector<car_state_msg__msg__CarState> &car_states() { return world().car_states; }
 std::vector<std::vector<float>> &debug_data() { return world().debug_data; }
@@ -241,6 +244,7 @@ void powerOn()
   wheel_angle_deg() = 0;
   imu() = Imu();
   agent() = Agent();
+  usb() = Usb();
   world().hang_deadline_ms = kNever;
   resetMcu();
 }
@@ -250,6 +254,7 @@ void resetMcu()
   // The clock keeps counting: function-local statics in the firmware cannot be
   // reset from here and must not see time run backwards.
   pins().fill(Pin());
+  usb().jammed = false;
   world().esp_timers.clear();
   world().subscriptions.clear();
   world().ros_timers.clear();
@@ -351,6 +356,23 @@ esp_err_t esp_timer_start_periodic(esp_timer_handle_t timer, uint64_t period_us)
   return ESP_OK;
 }
 
+// ---- USB ----
+
+void EspClass::restart() const { throw sim::McuRestarted("the firmware restarted the ESP32"); }
+
+constexpr int kUsbBufferSize = 64;
+
+USBCDC::operator bool() const { return sim::usb().port_open; }
+int USBCDC::availableForWrite() const { return sim::usb().port_open && !sim::usb().jammed ? kUsbBufferSize : 0; }
+size_t USBCDC::write(const uint8_t *, size_t size)
+{
+  while (sim::usb().port_open && sim::usb().jammed)
+  {
+    sim::advance(1);
+  }
+  return sim::usb().port_open ? size : 0;
+}
+
 // ---- TMC5160 ----
 
 #define WRITE_REGISTER(field, value) \
@@ -439,9 +461,13 @@ TYPE_SUPPORT(std_msgs__msg__Float32MultiArray)
 TYPE_SUPPORT(geometry_msgs__msg__Twist)
 TYPE_SUPPORT(car_config_msg__msg__CarConfig)
 
-void set_microros_serial_transports(USBCDC &)
+void set_microros_serial_transports(Stream &serial) { world().transport = &serial; }
+
+// Only whether the bytes get out matters. sim::agent() stands in for the replies.
+static bool sendToHost(size_t size)
 {
-  // sim::agent() stands in for the transport.
+  const std::vector<uint8_t> packet(size);
+  return world().transport->write(packet.data(), packet.size()) == packet.size();
 }
 
 rcl_allocator_t rcl_get_default_allocator() { return {}; }
@@ -484,6 +510,10 @@ rcl_ret_t rcl_publisher_fini(rcl_publisher_t *publisher, const rcl_node_t *node)
 }
 rcl_ret_t rcl_publish(const rcl_publisher_t *publisher, const void *msg, void *)
 {
+  if (!sendToHost(100))
+  {
+    return RCL_RET_ERROR;
+  }
   if (const std::string &type = world().publisher_types[publisher]; type == "car_state_msg__msg__CarState")
   {
     sim::car_states().push_back(*(const car_state_msg__msg__CarState *)msg);
@@ -609,8 +639,9 @@ rmw_ret_t rmw_uros_ping_agent(int timeout_ms, uint8_t attempts)
     sim::agent().freeze_next_ping_ms = 0;
     sim::advance(freeze);
   }
-  sim::advance(sim::agent().reachable ? 1 : timeout_ms * attempts);
-  return sim::agent().reachable ? RMW_RET_OK : RMW_RET_ERROR;
+  const bool answered = sendToHost(20) && sim::agent().reachable;
+  sim::advance(answered ? 1 : timeout_ms * attempts);
+  return answered ? RMW_RET_OK : RMW_RET_ERROR;
 }
 rmw_ret_t rmw_uros_sync_session(int timeout_ms)
 {
