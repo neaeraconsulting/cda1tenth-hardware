@@ -180,7 +180,7 @@ void setup()
   USB.begin();
   USBSerial.begin(921600);
 
-  while (!USBSerial)
+  while (!USBSerial.hostConnected())
   {
     delay(10);
     flashLED(1);

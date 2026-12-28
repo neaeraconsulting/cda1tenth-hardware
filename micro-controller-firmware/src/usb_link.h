@@ -13,6 +13,10 @@ public:
   using USBCDC::write;
   size_t write(const uint8_t *buffer, size_t size) override;
 
+  // True while the host holds the port open. USBCDC's own flag can stay false after
+  // the port is reopened, because it also watches for the reboot sequence.
+  bool hostConnected() const;
+
   // How long nothing could be sent to a connected host, in ms. 0 when sending works.
   uint32_t jammedMs();
 

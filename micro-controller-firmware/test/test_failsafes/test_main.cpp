@@ -349,6 +349,15 @@ static void test_closed_port_does_not_restart_the_mcu()
   TEST_ASSERT_EQUAL(AGENT_CONNECTED, state);
 }
 
+static void test_connects_when_the_library_misses_the_open_port()
+{
+  sim::usb().flag_stuck = true;
+  sim::hangAfter(30000);
+  mustReturn([] { sim::bootAndConnect(); });
+  sim::drive(0.3, 0.0, 1000);
+  assertDriving();
+}
+
 // Without this, a host that opens the port but never reads it would keep the
 // board restarting forever.
 static void test_no_restart_before_the_first_connection()
@@ -384,6 +393,7 @@ int main()
   RUN_TEST(test_usb_jam_does_not_lock_up);
   RUN_TEST(test_usb_jam_restarts_the_mcu_and_reconnects);
   RUN_TEST(test_closed_port_does_not_restart_the_mcu);
+  RUN_TEST(test_connects_when_the_library_misses_the_open_port);
   RUN_TEST(test_no_restart_before_the_first_connection);
   return UNITY_END();
 }

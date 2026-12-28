@@ -1,4 +1,5 @@
 #include "sim.h"
+#include "tusb.h"
 #include "usb_link.h"
 
 #include <TMCStepper.h>
@@ -367,7 +368,8 @@ void EspClass::restart() const { throw sim::McuRestarted("the firmware restarted
 
 constexpr int kUsbBufferSize = 64;
 
-USBCDC::operator bool() const { return sim::usb().port_open; }
+USBCDC::operator bool() const { return sim::usb().port_open && !sim::usb().flag_stuck; }
+bool tud_cdc_n_connected(uint8_t) { return sim::usb().port_open; }
 int USBCDC::availableForWrite() const { return sim::usb().port_open && !sim::usb().jammed ? kUsbBufferSize : 0; }
 size_t USBCDC::write(const uint8_t *, size_t size)
 {

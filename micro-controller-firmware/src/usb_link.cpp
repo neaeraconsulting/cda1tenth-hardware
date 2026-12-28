@@ -1,14 +1,21 @@
 #include "usb_link.h"
 
+#include <tusb.h>
+
 // Long enough for a busy host. The agent discards packets that were cut short.
 #define USB_WRITE_TIMEOUT_MS 50
+
+bool UsbLink::hostConnected() const
+{
+  return tud_cdc_n_connected(0);
+}
 
 size_t UsbLink::write(const uint8_t *buffer, size_t size)
 {
   size_t sent = 0;
   uint32_t last_progress = millis();
 
-  while (sent < size && *this)
+  while (sent < size && hostConnected())
   {
     size_t space = (size_t)availableForWrite();
     if (space > 0)
@@ -46,7 +53,7 @@ size_t UsbLink::write(const uint8_t *buffer, size_t size)
 
 uint32_t UsbLink::jammedMs()
 {
-  if (!*this)
+  if (!hostConnected())
   {
     jammed = false;
   }

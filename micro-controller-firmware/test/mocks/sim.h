@@ -99,6 +99,8 @@ Agent &agent();
 struct Usb
 {
   bool port_open = true; // The host has the serial port open
+  bool flag_stuck = false; // USBCDC still reports "not connected", as the real one can
+                           // after the port is closed and opened again
   bool jammed = false;   // Nothing leaves the send buffer. Cleared by a reset.
 };
 Usb &usb();
