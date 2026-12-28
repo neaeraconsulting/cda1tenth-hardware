@@ -39,6 +39,8 @@ void SteeringMotor::begin()
   driver.d1(1000);
   driver.VSTOP(10);
 
+  driver.GSTAT(GSTAT_RESET | GSTAT_DRIVER_ERROR | GSTAT_CHARGE_PUMP);
+  motorEnabled = true;
   lastCorrectionMicros = micros();
 }
 
@@ -104,7 +106,24 @@ void SteeringMotor::enableMotor(bool enable)
 
 void SteeringMotor::setEncoderOffset(float offset)
 {
+  if (offset == angleOffset)
+  {
+    return;
+  }
+
   angleOffset = offset;
+  // The driver's position was measured from the old center.
+  syncDriverPosition();
+}
+
+// Tell the driver where the wheels really are, without moving them. Targets are
+// computed from the encoder, so a stale driver position turns into a wrong move.
+void SteeringMotor::syncDriverPosition()
+{
+  float currentAngle = normalizeAngle(getSteeringAngle() - angleOffset);
+  int32_t currentSteps = (int32_t)((currentAngle / DEGREES_PER_REVOLUTION) * MOTOR_STEPS * MICROSTEPS * STEERING_GEAR_RATIO);
+  driver.XACTUAL(currentSteps);
+  driver.XTARGET(currentSteps);
 }
 
 void SteeringMotor::updatePosition()
@@ -114,6 +133,11 @@ void SteeringMotor::updatePosition()
   bool shouldEnable = fabsf(carSpeed) > 0.1f;
   if (shouldEnable != motorEnabled)
   {
+    if (shouldEnable)
+    {
+      // The wheels may have moved while the output was off.
+      syncDriverPosition();
+    }
     enableMotor(shouldEnable);
   }
 
@@ -174,6 +198,24 @@ void SteeringMotor::updatePosition()
   }
 }
 
+// Any fault returned here means the car must stop.
+DriverFault SteeringMotor::handleDriverFault()
+{
+  uint8_t status = driver.GSTAT();
+  if (status & GSTAT_UNUSED_BITS)
+  {
+    return DriverFault::NONE; // Not a real reply; the driver has no power
+  }
+  if (status & GSTAT_RESET)
+  {
+    // The driver lost power, and with it all of its settings.
+    begin();
+    return DriverFault::POWER_LOST;
+  }
+  // The steering output is already off whenever the car is stopped.
+  return (status & GSTAT_DRIVER_ERROR) ? DriverFault::ERROR : DriverFault::NONE;
+}
+
 DriveMotor::DriveMotor(int cs) : driver(cs, R_SENSE), cs_pin(cs) {}
 
 void DriveMotor::begin()
@@ -184,8 +226,8 @@ void DriveMotor::begin()
   // The driver may still be running at the speed set before an ESP32 reset.
   driver.VMAX(0);
   driver.microsteps(MICROSTEPS);
-  driver.RAMPMODE(2);
-  driver.shaft(true);
+  driver.RAMPMODE(DRIVE_RAMPMODE_POSITIVE_RPM);
+  driver.shaft(false);
   driver.X_ENC(0);
 
   driver.rms_current(DRIVE_RUN_CURRENT_MA, DRIVE_HOLD_MULTIPLIER);
@@ -216,14 +258,45 @@ void DriveMotor::begin()
   last_time = micros();
   last_enc = driver.X_ENC();
   current_rpm = 0.0f;
+  step_rate_cmd = 0.0f;
+  driver.GSTAT(GSTAT_RESET | GSTAT_DRIVER_ERROR | GSTAT_CHARGE_PUMP);
 }
 
 void resetDriver(TMC5160Stepper &drv, int ENN_PIN)
 {
+  // Shared by all drivers, and may be held high on purpose
+  int previous_level = digitalRead(ENN_PIN);
   digitalWrite(ENN_PIN, HIGH);
   delayMicroseconds(100);
   drv.GSTAT(0b111);
-  digitalWrite(ENN_PIN, LOW);
+  digitalWrite(ENN_PIN, previous_level);
+}
+
+// Any fault returned here means the car must stop.
+DriverFault DriveMotor::handleDriverFault()
+{
+  uint8_t status = driver.GSTAT();
+  if (status & GSTAT_UNUSED_BITS)
+  {
+    return DriverFault::NONE; // Not a real reply; the driver has no power
+  }
+  if (status & GSTAT_RESET)
+  {
+    // The driver lost power, and with it all of its settings.
+    begin();
+    return DriverFault::POWER_LOST;
+  }
+  if (status & GSTAT_DRIVER_ERROR)
+  {
+    // Overheated or shorted: keep the output off until Car::clearDriverFaults().
+    driver.toff(0);
+    return DriverFault::ERROR;
+  }
+  if (status & GSTAT_CHARGE_PUMP)
+  {
+    resetDriver(driver, EN_PIN);
+  }
+  return DriverFault::NONE;
 }
 
 void DriveMotor::setSpeed(float rpm)
@@ -234,18 +307,18 @@ void DriveMotor::setSpeed(float rpm)
 
 void DriveMotor::updateControlLoop()
 {
-  if (driver.GSTAT() & (1 << 2))
-  {
-    resetDriver(driver, EN_PIN);
-  }
-
-  int32_t current_enc = driver.X_ENC();
   uint32_t now = micros();
   uint32_t dt = now - last_time;
-  int32_t delta_enc = current_enc - last_enc;
 
-  if (dt > 0 && last_time > 0)
+  // One encoder tick is a large speed error over a short time, so measure over a
+  // fixed minimum interval no matter how often this runs.
+  if (dt >= ENCODER_SAMPLE_INTERVAL_US)
   {
+    int32_t current_enc = driver.X_ENC();
+    int32_t delta_enc = current_enc - last_enc;
+    last_enc = current_enc;
+    last_time = now;
+
     float measured_ticks_per_sec = (float)delta_enc * 1e6f / dt;
     float measured_steps_per_sec = measured_ticks_per_sec * ((float)(MOTOR_STEPS * MICROSTEPS) / (float)ENCODER_TICKS_PER_REVOLUTION);
     current_rpm = (measured_steps_per_sec / (float)(MOTOR_STEPS * MICROSTEPS)) * 60.0f;
@@ -254,24 +327,26 @@ void DriveMotor::updateControlLoop()
     {
       current_rpm = -current_rpm;
     }
-  }
-  else if (target_steps_per_sec == 0)
-  {
-    current_rpm = 0.0f;
+
+    // The count jumps when the driver loses power.
+    if (fabsf(current_rpm) > MAX_PLAUSIBLE_RPM)
+    {
+      current_rpm = 0.0f;
+    }
   }
 
-  if (step_rate_cmd != target_steps_per_sec)
+  // Reverse with the ramp mode, not the shaft bit: the driver then ramps through
+  // zero instead of flipping direction at speed. A stop keeps the direction, so
+  // the motor slows down the way it was already turning.
+  bool reverse = (target_steps_per_sec == 0) ? reverse_cmd : (target_rpm < 0.0f);
+  if (step_rate_cmd != target_steps_per_sec || reverse_cmd != reverse)
   {
     step_rate_cmd = target_steps_per_sec;
-    if (step_rate_cmd < 0.0f)
-      step_rate_cmd = 0.0f;
+    reverse_cmd = reverse;
 
+    driver.RAMPMODE(reverse ? DRIVE_RAMPMODE_NEGATIVE_RPM : DRIVE_RAMPMODE_POSITIVE_RPM);
     driver.VMAX(step_rate_cmd);
-    driver.shaft(target_rpm < 0);
   }
-
-  last_enc = current_enc;
-  last_time = now;
 }
 
 float DriveMotor::getCurrentRPM() const
@@ -286,8 +361,9 @@ Car::Car(int rightCS, int leftCS, int steerCS)
 
 void Car::applyMotorSpeeds()
 {
-  float directionAwareSteeringAngle = (speed >= 0) ? steeringAngle : -steeringAngle;
-  const float steeringAngleRad = directionAwareSteeringAngle * (M_PI / 180.0f);
+  // The turning center depends only on the steering angle, so the outer wheel is
+  // the same one driving forward and in reverse.
+  const float steeringAngleRad = steeringAngle * (M_PI / 180.0f);
   constexpr float minTurnAngle = 0.01f;
 
   if (fabsf(steeringAngleRad) < minTurnAngle)
@@ -330,8 +406,45 @@ void Car::emergencyStop()
   last_motor_update_ = millis();
 }
 
+// Called with a stop command only, so the car never starts moving by itself when
+// a fault goes away, for example when an E-stop is released.
+void Car::clearDriverFaults()
+{
+  if (driver_healthy_ || (uint32_t)(millis() - driver_error_time_) < driver_holdoff_ms_)
+  {
+    return;
+  }
+
+  rightMotor.begin();
+  leftMotor.begin();
+  steeringMotor.begin();
+  driver_healthy_ = true;
+  driver_holdoff_ms_ = 0;
+}
+
 void Car::updateControlLoops()
 {
+  const DriverFault faults[] = {rightMotor.handleDriverFault(), leftMotor.handleDriverFault(),
+                                steeringMotor.handleDriverFault()};
+  for (DriverFault fault : faults)
+  {
+    if (fault == DriverFault::NONE)
+    {
+      continue;
+    }
+    // An error stays reported until it is cleared, so time it from the start.
+    if (fault == DriverFault::ERROR && driver_holdoff_ms_ == 0)
+    {
+      driver_error_time_ = millis();
+      driver_holdoff_ms_ = DRIVER_FAULT_HOLDOFF_MS;
+    }
+    driver_healthy_ = false;
+    // Not setSpeed(): that would count as the stop command that clears the fault.
+    speed = 0.0f;
+    steeringMotor.setCarSpeed(speed);
+    applyMotorSpeeds();
+  }
+
   rightMotor.updateControlLoop();
   leftMotor.updateControlLoop();
   steeringMotor.updatePosition();
@@ -364,7 +477,11 @@ void Car::setSpeed(float rpm, float wheelbase, float trackWidth)
 {
   this->wheelbase = wheelbase;
   this->trackWidth = trackWidth;
-  speed = rpm;
+  if (rpm == 0.0f)
+  {
+    clearDriverFaults();
+  }
+  speed = driver_healthy_ ? rpm : 0.0f;
 
   steeringMotor.setCarSpeed(speed);
   applyMotorSpeeds();

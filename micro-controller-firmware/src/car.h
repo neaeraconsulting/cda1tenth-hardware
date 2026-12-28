@@ -25,6 +25,11 @@
 #define DRIVE_RUN_CURRENT_MA 800
 #define DRIVE_HOLD_MULTIPLIER 0.30f
 
+// TMC5160 velocity modes: 1 runs in the positive direction, 2 in the negative.
+// Positive wheel RPM is the motor's negative direction on this car.
+#define DRIVE_RAMPMODE_POSITIVE_RPM 2
+#define DRIVE_RAMPMODE_NEGATIVE_RPM 1
+
 // Steering sensor parameters
 #define STEERING_SENSOR_PIN 18
 #define STEERING_SENSOR_MAX_VALUE 4095.0f
@@ -37,6 +42,26 @@
 #define STEERING_CORRECTION_STOP_ERROR_DEG 1.0f
 #define STALL_DETECTION_COUNT 8
 #define SMALL_MOVEMENT_THRESHOLD 0.2f
+
+// Wheel speed measurement
+#define ENCODER_SAMPLE_INTERVAL_US 20000
+#define MAX_PLAUSIBLE_RPM 2000.0f
+
+// TMC5160 GSTAT flags
+#define GSTAT_RESET 0x01
+#define GSTAT_DRIVER_ERROR 0x02
+#define GSTAT_CHARGE_PUMP 0x04
+#define GSTAT_UNUSED_BITS 0xF8
+
+// Wait at least this long before re-enabling a driver that reported an error
+#define DRIVER_FAULT_HOLDOFF_MS 1000
+
+enum class DriverFault
+{
+  NONE,
+  POWER_LOST, // The driver restarted and has been configured again
+  ERROR       // Overheated or shorted
+};
 
 class SteeringMotor
 {
@@ -59,7 +84,9 @@ public:
   void enableMotor(bool enable);
   void setEncoderOffset(float offset);
   float getSteeringAngle() const;
+  void syncDriverPosition();
   void updatePosition();
+  DriverFault handleDriverFault();
   float normalizeAngle(float angle) const;
 };
 
@@ -75,6 +102,7 @@ public:
   // Control loop variables
   int32_t last_enc = 0;
   float step_rate_cmd = 0.0f;
+  bool reverse_cmd = false;
   float current_rpm = 0.0f;
 
   // Non-blocking control state
@@ -87,6 +115,7 @@ public:
   void begin();
   void setSpeed(float rpm);
   void updateControlLoop();
+  DriverFault handleDriverFault();
   float getCurrentRPM() const;
 };
 
@@ -117,8 +146,11 @@ private:
   uint32_t last_motor_update_ = 0;
   uint32_t last_steering_update_ = 0;
   bool driver_healthy_ = true;
+  uint32_t driver_error_time_ = 0;
+  uint32_t driver_holdoff_ms_ = 0;
 
   void applyMotorSpeeds();
+  void clearDriverFaults();
 };
 
 #endif // CAR_H

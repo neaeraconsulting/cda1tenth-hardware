@@ -23,7 +23,6 @@
 #include "car.h"
 #include "sensor_manager.h"
 #include "usb_link.h"
-#include "debug.h"
 
 // Only for functions returning bool: report the failure so the caller can retry.
 #ifndef RCCHECK
@@ -78,8 +77,6 @@
 #define MAX_STEERING_ANGLE_DEG 30.0f
 #define WHEEL_RADIUS_M 0.0325f
 #define MAX_RPM 300.0f
-#define DEBUG_ARRAY_RIGHT_MOTOR_RPM_IDX 14
-#define DEBUG_ARRAY_LEFT_MOTOR_RPM_IDX 15
 
 // ROS Publishers and Subscribers
 rcl_publisher_t car_state_publisher;
@@ -572,9 +569,6 @@ void moveBase()
     speed_rpm = max_rpm;
   if (speed_rpm < -max_rpm)
     speed_rpm = -max_rpm;
-
-  debug_data_array[DEBUG_ARRAY_RIGHT_MOTOR_RPM_IDX] = car.getRightMotorRPM();
-  debug_data_array[DEBUG_ARRAY_LEFT_MOTOR_RPM_IDX] = car.getLeftMotorRPM();
 
   car.setSteeringAngle(steering_angle);
   car.setSpeed(speed_rpm, car.wheelbase, car.trackWidth);
