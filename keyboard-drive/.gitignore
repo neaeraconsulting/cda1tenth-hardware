@@ -1,0 +1,5 @@
+token
+last_data
+view_only
+*.csv
+__pycache__/

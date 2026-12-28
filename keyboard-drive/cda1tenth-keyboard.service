@@ -1,0 +1,18 @@
+[Unit]
+Description=CDA1Tenth keyboard drive and live encoder page
+After=network-online.target cda1tenth-observation.service
+Wants=network-online.target
+# Both this and cda1tenth-logitech-drive use the board's USB port. The hold file
+# keeps the Logitech service waiting. Delete it and reboot to go back to the F710.
+ConditionPathExists=/home/neaera/controller_logs/firmware_flash_in_progress
+
+[Service]
+User=neaera
+Group=neaera
+ExecStart=/bin/bash /home/neaera/keyboard_drive/keyboard_drive.sh
+Restart=always
+RestartSec=2
+TimeoutStopSec=8
+
+[Install]
+WantedBy=multi-user.target
