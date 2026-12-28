@@ -73,6 +73,11 @@ void FrontLights::playConnectionBlink()
 
 void FrontLights::setSignalState(SignalState state)
 {
+  if (signal_state_ == state)
+  {
+    return; // Repeated commands must not restart the blink
+  }
+
   signal_state_ = state;
   signal_on_ = state != SignalState::Off;
   last_signal_toggle_ms_ = millis();
@@ -86,6 +91,11 @@ FrontLights::SignalState FrontLights::getSignalState() const
 
 void FrontLights::setHeadlights(bool enabled)
 {
+  if (headlights_enabled_ == enabled)
+  {
+    return;
+  }
+
   headlights_enabled_ = enabled;
   render();
 }
@@ -349,6 +359,11 @@ void RearLights::playConnectionBlink()
 
 void RearLights::setSignalState(FrontLights::SignalState state)
 {
+  if (signal_state_ == state)
+  {
+    return; // Repeated commands must not restart the blink
+  }
+
   signal_state_ = state;
   signal_on_ = state != FrontLights::SignalState::Off;
   last_signal_toggle_ms_ = millis();
