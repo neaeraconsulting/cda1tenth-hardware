@@ -179,10 +179,10 @@ DriveMotor::DriveMotor(int cs) : driver(cs, R_SENSE), cs_pin(cs) {}
 void DriveMotor::begin()
 {
   pinMode(cs_pin, OUTPUT);
-  pinMode(EN_PIN, OUTPUT);
-  digitalWrite(EN_PIN, LOW);
 
   driver.begin();
+  // The driver may still be running at the speed set before an ESP32 reset.
+  driver.VMAX(0);
   driver.microsteps(MICROSTEPS);
   driver.RAMPMODE(2);
   driver.shaft(true);
@@ -339,12 +339,18 @@ void Car::updateControlLoops()
 
 void Car::begin()
 {
+  // Keep the motors released until every driver is configured and stopped.
+  digitalWrite(EN_PIN, HIGH);
+  pinMode(EN_PIN, OUTPUT);
+
   rightMotor.begin();
   delay(100);
   leftMotor.begin();
   delay(100);
   steeringMotor.begin();
   delay(100);
+
+  digitalWrite(EN_PIN, LOW);
 }
 
 void Car::setSteeringAngle(float angle)

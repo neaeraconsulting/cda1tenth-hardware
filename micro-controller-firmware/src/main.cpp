@@ -1,7 +1,9 @@
 #include <Arduino.h>
 #include "USB.h"
 #include "USBCDC.h"
+#include "esp_timer.h"
 #include <micro_ros_platformio.h>
+#include <cmath>
 #include <stdio.h>
 
 #include <rcl/rcl.h>
@@ -22,13 +24,14 @@
 #include "sensor_manager.h"
 #include "debug.h"
 
+// Only for functions returning bool: report the failure so the caller can retry.
 #ifndef RCCHECK
 #define RCCHECK(fn)              \
   {                              \
     rcl_ret_t temp_rc = fn;      \
     if ((temp_rc != RCL_RET_OK)) \
     {                            \
-      rclErrorLoop();            \
+      return false;              \
     }                            \
   }
 #endif
@@ -64,6 +67,11 @@
 
 // Control constants
 #define COMMAND_TIMEOUT_MS 200
+#define LOOP_STALL_TIMEOUT_MS 500
+#define LOOP_STALL_CHECK_MS 50
+#define STALL_RECOVERY_MS 500
+#define TIME_SYNC_TIMEOUT_MS 100
+#define TIME_SYNC_ATTEMPTS 3
 #define MIN_VELOCITY_THRESHOLD 0.01f
 #define MAX_STEERING_ANGLE_DEG 30.0f
 #define WHEEL_RADIUS_M 0.0325f
@@ -101,6 +109,10 @@ USBCDC USBSerial;
 unsigned long long time_offset = 0;
 unsigned long prev_cmd_time = 0;
 
+// Shared with the stall monitor, which runs in the esp_timer task
+volatile uint32_t last_loop_time = 0;
+volatile bool motors_released = false;
+
 // Runtime parameters (updated from car_config message)
 float max_steering_angle = MAX_STEERING_ANGLE_DEG;
 float max_rpm = MAX_RPM;
@@ -116,12 +128,16 @@ enum states
 
 // Function declarations
 void flashLED(int n_times);
-void rclErrorLoop();
 bool createEntities();
 bool destroyEntities();
 void moveBase();
+void stopVehicle();
+bool commandTimedOut();
+void startStallMonitor();
+void stallMonitorCallback(void *arg);
+void recoverFromStall();
 void publishData();
-void syncTime();
+bool syncTime();
 struct timespec getTime();
 void controlCallback(rcl_timer_t *timer, int64_t last_call_time);
 void debugCallback(rcl_timer_t *timer, int64_t last_call_time);
@@ -134,6 +150,11 @@ float debug_data_array[20];
 
 void setup()
 {
+  // The motor drivers keep running through an ESP32 reset. Release the motors
+  // until car.begin() has brought them to a stop.
+  digitalWrite(EN_PIN, HIGH);
+  pinMode(EN_PIN, OUTPUT);
+
   pinMode(LED_PIN, OUTPUT);
 
   SPI.begin();
@@ -144,7 +165,12 @@ void setup()
     flashLED(3);
   }
 
+  car.steeringMotor.setEncoderOffset(DEFAULT_ENCODER_OFFSET);
+  car.wheelbase = DEFAULT_WHEELBASE;
+  car.trackWidth = DEFAULT_TRACK_WIDTH;
   car.begin();
+  startStallMonitor();
+
   USB.begin();
   USBSerial.begin(921600);
 
@@ -230,7 +256,15 @@ void loop()
     break;
   }
 
+  // The control timer only runs while connected, so enforce the stop here too.
+  if (state != AGENT_CONNECTED || commandTimedOut())
+  {
+    stopVehicle();
+  }
+  recoverFromStall();
+
   car.updateControlLoops();
+  last_loop_time = millis();
 }
 
 void controlCallback(rcl_timer_t *timer, int64_t last_call_time)
@@ -304,12 +338,30 @@ void twistCallback(const void *msgin)
   twist_msg.angular.y = twist->angular.y;
   twist_msg.angular.z = twist->angular.z;
 
+  if (!std::isfinite((float)twist->linear.x) || !std::isfinite((float)twist->angular.z))
+  {
+    // The executor receives straight into twist_msg, so clear the bad values.
+    stopVehicle();
+    return;
+  }
+
   prev_cmd_time = millis();
 }
 
 bool createEntities()
 {
   allocator = rcl_get_default_allocator();
+
+  // Lets destroyEntities() clean up safely when setup stops part way through.
+  node = rcl_get_zero_initialized_node();
+  car_state_publisher = rcl_get_zero_initialized_publisher();
+  debug_publisher = rcl_get_zero_initialized_publisher();
+  twist_subscriber = rcl_get_zero_initialized_subscription();
+  car_config_subscriber = rcl_get_zero_initialized_subscription();
+  control_timer = rcl_get_zero_initialized_timer();
+  debug_timer = rcl_get_zero_initialized_timer();
+  kinematics_timer = rcl_get_zero_initialized_timer();
+  executor = rclc_executor_get_zero_initialized_executor();
 
   RCCHECK(rclc_support_init(&support, 0, NULL, &allocator));
   RCCHECK(rclc_node_init_default(&node, "car_controller", "", &support));
@@ -338,10 +390,6 @@ bool createEntities()
       ROSIDL_GET_MSG_TYPE_SUPPORT(car_config_msg, msg, CarConfig),
       "car/config"));
 
-  car.steeringMotor.setEncoderOffset(DEFAULT_ENCODER_OFFSET);
-  car.wheelbase = DEFAULT_WHEELBASE;
-  car.trackWidth = DEFAULT_TRACK_WIDTH;
-
   const unsigned int control_timeout = 20;
   RCCHECK(rclc_timer_init_default(
       &control_timer,
@@ -363,7 +411,6 @@ bool createEntities()
       RCL_MS_TO_NS(kinematics_timeout),
       kinematicsCallback));
 
-  executor = rclc_executor_get_zero_initialized_executor();
   // 2 subscriptions + 3 timers = 5 handles
   RCCHECK(rclc_executor_init(&executor, &support.context, 5, &allocator));
 
@@ -383,9 +430,7 @@ bool createEntities()
   RCCHECK(rclc_executor_add_timer(&executor, &debug_timer));
   RCCHECK(rclc_executor_add_timer(&executor, &kinematics_timer));
 
-  syncTime();
-
-  return true;
+  return syncTime();
 }
 
 bool destroyEntities()
@@ -407,9 +452,79 @@ bool destroyEntities()
   return rc == RCL_RET_OK;
 }
 
+bool commandTimedOut()
+{
+  return (millis() - prev_cmd_time) >= COMMAND_TIMEOUT_MS;
+}
+
+void stopVehicle()
+{
+  twist_msg.linear.x = 0.0;
+  twist_msg.linear.y = 0.0;
+  twist_msg.angular.z = 0.0;
+
+  car.setSteeringAngle(0.0f);
+  car.setSpeed(0.0f, car.wheelbase, car.trackWidth);
+}
+
+// The drivers hold their last speed on their own. If loop() stops running while
+// the car is moving (USB writes block when the host stops reading, for example),
+// release the motors from a separate task. This uses only a GPIO because the SPI
+// bus may be in use by the blocked loop.
+void startStallMonitor()
+{
+  esp_timer_create_args_t args = {};
+  args.callback = stallMonitorCallback;
+  args.name = "stall_monitor";
+
+  esp_timer_handle_t timer = NULL;
+  if (esp_timer_create(&args, &timer) == ESP_OK)
+  {
+    esp_timer_start_periodic(timer, LOOP_STALL_CHECK_MS * 1000);
+  }
+}
+
+void stallMonitorCallback(void *arg)
+{
+  (void)arg;
+  // At standstill keep the outputs on, so the car holds its position.
+  if (car.speed != 0.0f && (uint32_t)(millis() - last_loop_time) > LOOP_STALL_TIMEOUT_MS)
+  {
+    motors_released = true;
+    digitalWrite(EN_PIN, HIGH);
+  }
+}
+
+// Re-enable the motors only after the drivers have ramped down to zero.
+void recoverFromStall()
+{
+  static bool recovering = false;
+  static uint32_t recovery_start = 0;
+
+  if (!motors_released)
+  {
+    recovering = false;
+    return;
+  }
+
+  stopVehicle();
+  if (!recovering)
+  {
+    recovering = true;
+    recovery_start = millis();
+  }
+  else if ((uint32_t)(millis() - recovery_start) >= STALL_RECOVERY_MS)
+  {
+    motors_released = false;
+    digitalWrite(EN_PIN, LOW);
+  }
+}
+
 void moveBase()
 {
-  if (((millis() - prev_cmd_time) >= COMMAND_TIMEOUT_MS))
+  last_loop_time = millis();
+
+  if (commandTimedOut() || motors_released)
   {
     twist_msg.linear.x = 0.0;
     twist_msg.linear.y = 0.0;
@@ -480,21 +595,41 @@ void carConfigCallback(const void *msgin)
     return;
   }
 
-  // Update car configuration from received message
-  car.wheelbase = (float)config->wheelbase;
-  car.trackWidth = (float)config->track_width;
-  wheel_radius = (float)config->wheel_radius;
-  car.steeringMotor.setEncoderOffset((float)config->encoder_offset);
-  max_steering_angle = (float)config->max_steering_angle;
-  max_rpm = (float)config->max_rpm;
+  // Update car configuration from received message. A value that cannot work
+  // keeps its previous setting.
+  const float new_wheelbase = (float)config->wheelbase;
+  const float new_track_width = (float)config->track_width;
+  const float new_wheel_radius = (float)config->wheel_radius;
+  const float new_encoder_offset = (float)config->encoder_offset;
+  const float new_max_steering_angle = (float)config->max_steering_angle;
+  const float new_max_rpm = (float)config->max_rpm;
+
+  if (std::isfinite(new_wheelbase) && new_wheelbase > 0.0f)
+    car.wheelbase = new_wheelbase;
+  if (std::isfinite(new_track_width) && new_track_width >= 0.0f)
+    car.trackWidth = new_track_width;
+  if (std::isfinite(new_wheel_radius) && new_wheel_radius > 0.0f)
+    wheel_radius = new_wheel_radius;
+  if (fabsf(new_encoder_offset) <= 360.0f)
+    car.steeringMotor.setEncoderOffset(new_encoder_offset);
+  if (std::isfinite(new_max_steering_angle) && new_max_steering_angle >= 0.0f)
+    max_steering_angle = new_max_steering_angle;
+  if (std::isfinite(new_max_rpm) && new_max_rpm >= 0.0f)
+    max_rpm = new_max_rpm;
 }
 
-void syncTime()
+bool syncTime()
 {
-  unsigned long now = millis();
-  RCCHECK(rmw_uros_sync_session(10));
-  unsigned long long ros_time_ms = rmw_uros_epoch_millis();
-  time_offset = ros_time_ms - now;
+  for (int attempt = 0; attempt < TIME_SYNC_ATTEMPTS; attempt++)
+  {
+    if (rmw_uros_sync_session(TIME_SYNC_TIMEOUT_MS) == RMW_RET_OK)
+    {
+      // Read both clocks after the round trip, so it does not skew the offset.
+      time_offset = (unsigned long long)rmw_uros_epoch_millis() - millis();
+      return true;
+    }
+  }
+  return false;
 }
 
 struct timespec getTime()
@@ -504,14 +639,6 @@ struct timespec getTime()
   tp.tv_sec = now / 1000;
   tp.tv_nsec = (now % 1000) * 1000000;
   return tp;
-}
-
-void rclErrorLoop()
-{
-  while (true)
-  {
-    flashLED(2);
-  }
 }
 
 void flashLED(int n_times)
