@@ -1,4 +1,5 @@
 #include "sim.h"
+#include "usb_link.h"
 
 #include <TMCStepper.h>
 #include <algorithm>
@@ -25,6 +26,8 @@ extern unsigned long long time_offset;
 extern float max_steering_angle;
 extern float max_rpm;
 extern float wheel_radius;
+extern bool agent_seen;
+extern UsbLink USBSerial;
 
 struct esp_timer
 {
@@ -272,6 +275,8 @@ void resetMcu()
   max_steering_angle = 30.0f;
   max_rpm = 300.0f;
   wheel_radius = 0.0325f;
+  agent_seen = false;
+  USBSerial = UsbLink();
 }
 
 void sendCommand(double linear_x, double angular_z)
